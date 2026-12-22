@@ -188,6 +188,9 @@ test("jobs cancelled before starting are unmeasured and leave sibling timings in
 		assert.equal(find(name)?.attributes["hollywood.timing.available"], true);
 		assert.deepEqual(find(name)?.duration, [10, 0]);
 	}
+	assert.match(renderTraceText(report), /Never started\s+Unmeasured\s+cancelled/);
+	assert.match(renderTraceSummary(report), /Never started<\/b> \(Unmeasured\)/);
+	assert.match(renderTraceHtml(report), /No timing recorded/);
 });
 
 test("cancelled work keeps every valid interval and drops only the inverted one", async () => {
