@@ -1,8 +1,14 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { reportWorkflowTrace, writeWorkflowTrace } from "./tracing";
 import { renderTraceHtml, renderTraceSummary, renderTraceText } from "./trace-report";
 import assert from "node:assert/strict";
 import { Octokit } from "@octokit/rest";
 import { SpanStatusCode } from "@opentelemetry/api";
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
+import { runAction } from "./script";
+import { nodeExec, nodeFs } from "./local";
 
 import { parseGitHubApiToken, parseGitHubRepository } from "./github-runner-api";
 import { collectWorkflowTrace, WorkflowTraceError } from "./workflow-trace";
@@ -42,30 +48,63 @@ const options = {
 	token: parseGitHubApiToken("test-token"),
 };
 
-const client = (jobs: readonly unknown[], requests: string[] = []): Octokit =>
-	new Octokit({
-		request: {
-			fetch: async (input: string | URL | Request) => {
-				const url = new URL(String(input));
-				requests.push(url.pathname + url.search);
-				const page = Number(url.searchParams.get("page") ?? "1");
-				const isJobs = url.pathname.endsWith("/jobs");
-				const body = isJobs
-					? { total_count: jobs.length, jobs: jobs.slice((page - 1) * 100, page * 100) }
-					: run;
-				const response = new Response(JSON.stringify(body), {
-					headers: {
-						"content-type": "application/json",
-						...(isJobs && page * 100 < jobs.length
-							? { link: `<${url.origin}${url.pathname}?page=${page + 1}>; rel="next"` }
-							: {}),
-					},
-				});
-				Object.defineProperty(response, "url", { value: url.href });
-				return response;
+const githubFetch =
+	(jobs: readonly unknown[], requests: string[] = []) =>
+	async (input: string | URL | Request): Promise<Response> => {
+		const url = new URL(String(input));
+		requests.push(url.pathname + url.search);
+		const page = Number(url.searchParams.get("page") ?? "1");
+		const isJobs = url.pathname.endsWith("/jobs");
+		const body = isJobs
+			? { total_count: jobs.length, jobs: jobs.slice((page - 1) * 100, page * 100) }
+			: run;
+		const response = new Response(JSON.stringify(body), {
+			headers: {
+				"content-type": "application/json",
+				...(isJobs && page * 100 < jobs.length
+					? { link: `<${url.origin}${url.pathname}?page=${page + 1}>; rel="next"` }
+					: {}),
 			},
-		},
+		});
+		Object.defineProperty(response, "url", { value: url.href });
+		return response;
+	};
+
+const client = (jobs: readonly unknown[], requests: string[] = []): Octokit =>
+	new Octokit({ request: { fetch: githubFetch(jobs, requests) } });
+
+/** Run the report action over `jobs`, with earlier content already in the step summary. */
+const publishReport = async (jobs: readonly unknown[]) => {
+	const directory = await mkdtemp(join(tmpdir(), "hollywood-report-"));
+	const summary = join(directory, "step-summary.md");
+	const output = join(directory, "trace");
+	onTestFinished(async () => {
+		vi.unstubAllEnvs();
+		vi.unstubAllGlobals();
+		await rm(directory, { recursive: true, force: true });
 	});
+	await writeFile(summary, earlierSummary);
+	vi.stubEnv("GITHUB_TOKEN", "test-token");
+	vi.stubEnv("GITHUB_STEP_SUMMARY", summary);
+	vi.stubGlobal("fetch", githubFetch(jobs));
+	await runAction(reportWorkflowTrace, {
+		with: { repository: "acme/project", runId: "7", attempt: "2", output },
+		exec: nodeExec,
+		fs: nodeFs,
+		runner: { uidGid: "1001:1001" },
+	});
+	const read = (name: string) => readFile(join(output, name), "utf8");
+	return {
+		published: await readFile(summary, "utf8"),
+		summary: await read("summary.md"),
+		html: await read("trace.html"),
+		text: await read("trace.txt"),
+		json: await read("trace.json"),
+	};
+};
+
+const earlierSummary = "Earlier step output\n";
+const occurrences = (value: string, part: string): number => value.split(part).length - 1;
 
 test("workflow traces retain every job across API pages within one attempt", async () => {
 	const requests: string[] = [];
@@ -312,4 +351,77 @@ test("offline HTML keeps span names inert and recorded intervals proportional", 
 	assert.doesNotMatch(html, /<img src=x/);
 	assert.match(html, /&lt;\/script&gt;&lt;img/);
 	assert.match(html, /x="500.000"[^>]*width="500.000"/);
+});
+
+test("a report over the summary limit keeps complete files and publishes a valid short summary", async () => {
+	const steps = Array.from({ length: 18 }, (_, index) => ({
+		...step,
+		name: `Step ${index + 1}`,
+		number: index + 1,
+	}));
+	const jobs = Array.from({ length: 256 }, (_, index) => ({
+		...job,
+		id: index + 1,
+		name: `Shard ${index + 1}`,
+		conclusion: index === 255 ? "failure" : "success",
+		steps,
+	}));
+	const spanCount = 1 + 256 + 256 * 18;
+	const report = await publishReport(jobs);
+
+	assert.ok(Buffer.byteLength(report.summary) > 1_048_576);
+	assert.equal(occurrences(report.summary, "<tr><td>"), spanCount - 1);
+	assert.equal(occurrences(report.html, 'class="node"'), spanCount);
+	assert.equal(occurrences(report.text, "Step "), 256 * 18);
+	assert.equal(JSON.parse(report.json).resourceSpans[0].scopeSpans[0].spans.length, spanCount);
+
+	assert.ok(Buffer.byteLength(report.published) <= 1_048_576);
+	assert.ok(report.published.startsWith(`${earlierSummary}<h2>`));
+	assert.match(report.published, /shortened to fit/);
+	for (const tag of ["details", "table", "tr"])
+		assert.equal(occurrences(report.published, `<${tag}>`), occurrences(report.published, `</${tag}>`));
+	assert.equal(occurrences(report.published, "<details>"), 256);
+	const failure = report.published.slice(report.published.indexOf("<b>Shard 256</b>"));
+	assert.equal(occurrences(failure, "<tr><td>"), 19);
+});
+
+test("a report within the summary limit is published unchanged", async () => {
+	const report = await publishReport([job]);
+	assert.equal(report.published, earlierSummary + report.summary);
+});
+
+test("a shortened summary never exceeds its limit", async () => {
+	const report = await collectWorkflowTrace(
+		options,
+		client([job, { ...job, id: 43, name: "Prüfung", steps: Array(40).fill(step) }]),
+	);
+	const complete = renderTraceSummary(report);
+	const size = Buffer.byteLength(complete);
+	assert.equal(renderTraceSummary(report, size), complete);
+	for (let limit = size - 1; limit > 400; limit -= 97) {
+		const summary = renderTraceSummary(report, limit);
+		assert.ok(Buffer.byteLength(summary) <= limit);
+		assert.match(summary, /shortened to fit/);
+	}
+	assert.throws(() => renderTraceSummary(report, 100), WorkflowTraceError);
+});
+
+test("trace files include standard OTLP IDs and timestamps", async () => {
+	const report = await collectWorkflowTrace(options, client([job]));
+	const directory = await mkdtemp(join(tmpdir(), "hollywood-trace-"));
+	await writeWorkflowTrace(report, directory);
+	const json = JSON.parse(await readFile(join(directory, "trace.json"), "utf8"));
+	const spans = json.resourceSpans[0].scopeSpans[0].spans;
+	assert.equal(spans.length, 3);
+	assert.ok(spans.every((span: { traceId: string }) => /^[a-f0-9]{32}$/.test(span.traceId)));
+	assert.ok(
+		spans.every(
+			(span: { startTimeUnixNano: string }) =>
+				BigInt(span.startTimeUnixNano) === BigInt(Date.parse(start)) * 1_000_000n,
+		),
+	);
+	assert.match(
+		await readFile(join(directory, "trace.html"), "utf8"),
+		/<title>CI \/ Hollywood trace<\/title>/,
+	);
 });
