@@ -131,3 +131,22 @@ test("a nested action owns operations left running by its finished group", async
 		"- > Parent: success", "Child > Work: success", "Parent > Child: failure", "Work > Read file: success",
 	]);
 });
+
+test("a nested action that returned starts nothing more while its parent runs", async () => {
+	const events = new EventEmitter();
+	let reads = 0;
+	const { done, spans } = record(async ({ call, fs }) => {
+		let late: Promise<string> = Promise.resolve("");
+		await call(define("Child", async (context) => { late = readOn(events, context); return {}; }), {});
+		events.emit("change");
+		await assert.rejects(late, /Action trace is closed/);
+		assert.equal(reads, 0);
+		await fs.readText("notes.txt");
+		return {};
+	}, async () => { reads += 1; return "contents"; });
+	await done;
+	assert.equal(reads, 1);
+	assert.deepEqual(tree(spans), [
+		"- > Parent: success", "Parent > Child: success", "Parent > Read file: success",
+	]);
+});
