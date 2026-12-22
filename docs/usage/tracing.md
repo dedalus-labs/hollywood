@@ -30,9 +30,11 @@ that is still running. The collector rejects a missing exclusion ID or any
 remaining incomplete job. Passing an explicit attempt keeps reruns separate.
 
 Missing timestamps and skipped work have `hollywood.timing.available=false`.
-Their spans use zero-length intervals anchored to the parent for structural
-completeness. These intervals are not measurements. Invalid timestamps and
-negative measured intervals raise `WorkflowTraceError`.
+So does cancelled work whose completion precedes its start, which GitHub can
+report for jobs cancelled before they began. Other cancelled intervals keep
+their recorded timing. Unavailable spans use zero-length intervals anchored to
+the parent for structural completeness. These intervals are not measurements.
+Invalid timestamps and any other negative interval raise `WorkflowTraceError`.
 
 The collector owns a tracer provider per call and shuts it down before
 returning. It does not register a global provider or send spans to a backend.

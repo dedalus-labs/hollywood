@@ -163,6 +163,85 @@ test("invalid timing data fails before a misleading report can be emitted", asyn
 	}
 });
 
+test("jobs cancelled before starting are unmeasured and leave sibling timings intact", async () => {
+	const report = await collectWorkflowTrace(
+		options,
+		client([
+			job,
+			{
+				...job,
+				id: 43,
+				name: "Never started",
+				conclusion: "cancelled",
+				started_at: "2026-10-14T10:00:31Z",
+				completed_at: "2026-10-14T10:00:30Z",
+				steps: [],
+			},
+		]),
+	);
+	const find = (name: string) => report.spans.find((span) => span.name === name);
+	assert.equal(find("Never started")?.attributes["hollywood.timing.available"], false);
+	assert.equal(find("Never started")?.attributes["hollywood.result"], "cancelled");
+	assert.deepEqual(find("Never started")?.duration, [0, 0]);
+	for (const name of ["CI", "Build", "Compile"]) {
+		assert.equal(find(name)?.attributes["hollywood.timing.available"], true);
+		assert.deepEqual(find(name)?.duration, [10, 0]);
+	}
+});
+
+test("cancelled work keeps every valid interval and drops only the inverted one", async () => {
+	const report = await collectWorkflowTrace(
+		options,
+		client([
+			{
+				...job,
+				conclusion: "cancelled",
+				steps: [
+					{ ...step, completed_at: "2026-10-14T10:00:04Z" },
+					{ ...step, name: "Interrupted", number: 2, conclusion: "cancelled", started_at: "2026-10-14T10:00:04Z" },
+					{ ...step, name: "Never started", number: 3, conclusion: "cancelled", started_at: end, completed_at: "2026-10-14T10:00:09Z" },
+				],
+			},
+		]),
+	);
+	assert.deepEqual(
+		["Build", "Compile", "Interrupted", "Never started"].map((name) => {
+			const span = report.spans.find((candidate) => candidate.name === name);
+			return [name, span?.attributes["hollywood.timing.available"], span?.duration];
+		}),
+		[
+			["Build", true, [10, 0]],
+			["Compile", true, [4, 0]],
+			["Interrupted", true, [6, 0]],
+			["Never started", false, [0, 0]],
+		],
+	);
+});
+
+test("inverted intervals stay malformed unless the work itself was cancelled", async () => {
+	const inverted = { started_at: end, completed_at: start };
+	for (const conclusion of ["success", "failure", "timed_out", "neutral", null]) {
+		await assert.rejects(
+			collectWorkflowTrace(options, client([{ ...job, ...inverted, conclusion }])),
+			/completion precedes its start/,
+		);
+		await assert.rejects(
+			collectWorkflowTrace(
+				options,
+				client([{ ...job, conclusion: "cancelled", steps: [{ ...step, ...inverted, conclusion }] }]),
+			),
+			/completion precedes its start/,
+		);
+	}
+	await assert.rejects(
+		collectWorkflowTrace(
+			options,
+			client([{ ...job, conclusion: "cancelled", completed_at: "invalid" }]),
+		),
+		/Invalid GitHub timestamp/,
+	);
+});
+
 test("measured children set the window when parent timing is unavailable", async () => {
 	const report = await collectWorkflowTrace(
 		options,
