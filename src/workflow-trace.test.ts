@@ -1,4 +1,4 @@
-import { renderTraceSummary, renderTraceText } from "./trace-report";
+import { renderTraceHtml, renderTraceSummary, renderTraceText } from "./trace-report";
 import assert from "node:assert/strict";
 import { Octokit } from "@octokit/rest";
 import { SpanStatusCode } from "@opentelemetry/api";
@@ -188,6 +188,9 @@ test("jobs cancelled before starting are unmeasured and leave sibling timings in
 		assert.equal(find(name)?.attributes["hollywood.timing.available"], true);
 		assert.deepEqual(find(name)?.duration, [10, 0]);
 	}
+	assert.match(renderTraceText(report), /Never started\s+Unmeasured\s+cancelled/);
+	assert.match(renderTraceSummary(report), /Never started<\/b> \(Unmeasured\)/);
+	assert.match(renderTraceHtml(report), /No timing recorded/);
 });
 
 test("cancelled work keeps every valid interval and drops only the inverted one", async () => {
@@ -292,4 +295,21 @@ test("summary names cannot inject active HTML", async () => {
 	);
 	assert.doesNotMatch(renderTraceSummary(report), /<img src=x/);
 	assert.match(renderTraceSummary(report), /&lt;img/);
+});
+
+test("offline HTML keeps span names inert and recorded intervals proportional", async () => {
+	const report = await collectWorkflowTrace(
+		options,
+		client([
+			{
+				...job,
+				name: '</script><img src=x onerror="alert(1)">',
+				steps: [{ ...step, started_at: "2026-10-14T10:00:05Z" }],
+			},
+		]),
+	);
+	const html = renderTraceHtml(report);
+	assert.doesNotMatch(html, /<img src=x/);
+	assert.match(html, /&lt;\/script&gt;&lt;img/);
+	assert.match(html, /x="500.000"[^>]*width="500.000"/);
 });
