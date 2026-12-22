@@ -200,6 +200,9 @@ export const action = <
 	definition: ScriptAction<Inputs, Outputs>,
 ): ScriptAction<Inputs, Outputs> => definition;
 
+/** Holds the action error, then the trace export error. */
+export class ActionTraceExportError extends AggregateError {}
+
 export const runAction = async <
 	const Inputs extends InputDefinitions,
 	const Outputs extends OutputDefinitions,
