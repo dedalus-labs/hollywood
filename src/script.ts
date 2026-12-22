@@ -214,16 +214,15 @@ export const runAction = async <
 		runner: options.runner,
 		summary: options.summary ?? silentSummary,
 	};
-	const execute = (runtime: ScriptActionServices, tracer?: ActionTracer) =>
+	const execute = (tracer?: ActionTracer) =>
 		scriptAction.run({
-			...runtime,
-			call: createActionCall(runtime, tracer),
+			...(tracer?.services(services) ?? services),
+			call: createActionCall(services, tracer),
 			input: parseActionInputs(scriptAction.inputs, options.with),
 		});
-	if (options.trace === undefined) return execute(services);
+	if (options.trace === undefined) return execute();
 	const { traceAction } = await import("./action-trace");
-	return traceAction(scriptAction.name, options.trace, (tracer) =>
-		execute(tracer.services(services), tracer));
+	return traceAction(scriptAction.name, options.trace, execute);
 };
 
 export const stringInput = <const Definition extends Omit<InputDefinition<"string">, "kind">>(
@@ -293,17 +292,15 @@ const parseActionInputs = <const Inputs extends InputDefinitions>(
 	return mapToObject(parsed) as ActionInputValues<Inputs>;
 };
 
-const createActionCall = (services: ScriptActionServices, tracer?: ActionTracer): ScriptActionCall => {
-	const call: ScriptActionCall = async (scriptAction, input) => {
-		const run = () => scriptAction.run({
-			...services,
-			call,
+const createActionCall = (services: ScriptActionServices, tracer?: ActionTracer): ScriptActionCall =>
+	async (scriptAction, input) => {
+		const execute = (child?: ActionTracer) => scriptAction.run({
+			...(child?.services(services) ?? services),
+			call: createActionCall(services, child),
 			input: parseActionCallInputs(scriptAction.inputs, input),
 		});
-		return tracer === undefined ? run() : tracer.run("action", scriptAction.name, run);
+		return tracer === undefined ? execute() : tracer.action(scriptAction.name, execute);
 	};
-	return call;
-};
 
 const parseActionCallInputs = <const Inputs extends InputDefinitions>(
 	inputs: Inputs,

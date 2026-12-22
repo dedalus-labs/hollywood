@@ -139,7 +139,11 @@ const spanDetails = (span: ReadableSpan, root: ReadableSpan): string =>
 		)
 		.join("")}</dl>`;
 
-export const renderTraceSummary = (report: WorkflowTrace): string => {
+/**
+ * Render GitHub-compatible Markdown and HTML in at most `limit` UTF-8 bytes.
+ * Over the limit, whole jobs lose their steps, then their row. Failed jobs lose theirs last.
+ */
+export const renderTraceSummary = (report: WorkflowTrace, limit = Infinity): string => {
 	const root = traceTree(report);
 	const total = Math.max(spanMilliseconds(root.span.duration), 1);
 	const cascade = (span: ReadableSpan): string => {
@@ -152,7 +156,33 @@ export const renderTraceSummary = (report: WorkflowTrace): string => {
 	};
 	const row = (node: TraceNode, depth = 0): string =>
 		`<tr><td>${"↳ ".repeat(depth)}${failed(node.span) ? "🔴" : result(node.span) === "skipped" ? "⚪" : "🔵"} <a href="${url(attribute(node.span, "url.full"))}">${escapeTraceHtml(node.span.name)}</a></td><td align="right">${duration(node.span)}</td><td><code>${cascade(node.span)}</code></td></tr>${node.children.map((child) => row(child, depth + 1)).join("")}`;
-	return `<h2>Hollywood trace: ${escapeTraceHtml(report.name)}</h2>\n<p>${root.children.length} jobs. ${duration(root.span)} elapsed job window. Attempt ${report.attempt}.</p>\n<p>Bars share one time axis. Parallel spans overlap.</p>\n${root.children.map((job) => `<details><summary><b>${escapeTraceHtml(job.span.name)}</b> (${duration(job.span)})</summary><table><thead><tr><th>Span</th><th>Duration</th><th>Cascade</th></tr></thead><tbody>${row(job)}</tbody></table></details>`).join("\n")}\n`;
+	const section = (job: TraceNode): string =>
+		`<details><summary><b>${escapeTraceHtml(job.span.name)}</b> (${duration(job.span)})</summary><table><thead><tr><th>Span</th><th>Duration</th><th>Cascade</th></tr></thead><tbody>${row(job)}</tbody></table></details>\n`;
+	const heading = `<h2>Hollywood trace: ${escapeTraceHtml(report.name)}</h2>\n<p>${root.children.length} jobs. ${duration(root.span)} elapsed job window. Attempt ${report.attempt}.</p>\n<p>Bars share one time axis. Parallel spans overlap.</p>\n`;
+	const complete = heading + root.children.map(section).join("");
+	if (Buffer.byteLength(complete) <= limit) return complete;
+
+	const shortened = `${heading}<p>This summary is shortened to fit its size limit. Some steps or jobs are left out. The trace report files contain all of them.</p>\n`;
+	let remaining = limit - Buffer.byteLength(shortened);
+	if (remaining < 0)
+		throw new WorkflowTraceError(
+			`Trace summary needs ${limit - remaining} bytes, but only ${Math.max(limit, 0)} are available.`,
+		);
+	const sections = new Map<TraceNode, string>();
+	const failedFirst = root.children.toSorted(
+		(a, b) => Number(failed(b.span)) - Number(failed(a.span)),
+	);
+	const withoutSteps = (job: TraceNode): string => section({ ...job, children: [] });
+	for (const render of [withoutSteps, section]) {
+		for (const job of failedFirst) {
+			const next = render(job);
+			const added = Buffer.byteLength(next) - Buffer.byteLength(sections.get(job) ?? "");
+			if (added > remaining) continue;
+			sections.set(job, next);
+			remaining -= added;
+		}
+	}
+	return shortened + root.children.map((job) => sections.get(job) ?? "").join("");
 };
 
 export const renderTraceText = (report: WorkflowTrace): string => {

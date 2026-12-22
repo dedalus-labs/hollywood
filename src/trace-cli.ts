@@ -1,4 +1,3 @@
-import { appendFile } from "node:fs/promises";
 import { Command } from "@commander-js/extra-typings";
 
 import { parseGitHubApiToken, parseGitHubRepository } from "./github-runner-api";
@@ -15,8 +14,8 @@ export const createTraceCommand = (io: Readonly<{ writeOut: (value: string) => v
 		.option("--operations <directory>", "Attach downloaded native action spans.")
 		.action(async (repository, runId, options) => {
 			const {
+				appendTraceSummary,
 				collectWorkflowTrace,
-				renderTraceSummary,
 				renderTraceText,
 				writeWorkflowTrace,
 				WorkflowTraceError,
@@ -32,7 +31,6 @@ export const createTraceCommand = (io: Readonly<{ writeOut: (value: string) => v
 				...(options.operations === undefined ? {} : { operations: options.operations }),
 			});
 			await writeWorkflowTrace(report, options.output);
-			if (options.summary !== undefined)
-				await appendFile(options.summary, renderTraceSummary(report));
+			if (options.summary !== undefined) await appendTraceSummary(report, options.summary);
 			io.writeOut(renderTraceText(report));
 		});

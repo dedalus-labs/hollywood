@@ -1,4 +1,4 @@
-import { appendFile, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, open, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { JsonTraceSerializer } from "@opentelemetry/otlp-transformer";
 
@@ -23,16 +23,27 @@ export const writeWorkflowTrace = async (
 	const json = JsonTraceSerializer.serializeRequest([...report.spans]);
 	if (json === undefined)
 		throw new WorkflowTraceError("OpenTelemetry could not serialize the trace.");
-	const summary = renderTraceSummary(report);
-	if (Buffer.byteLength(summary) > 1_048_576)
-		throw new WorkflowTraceError("Trace summary exceeds GitHub's 1 MiB limit.");
 	await mkdir(directory, { recursive: true });
 	await Promise.all([
 		writeFile(join(directory, "trace.html"), renderTraceHtml(report)),
-		writeFile(join(directory, "summary.md"), summary),
+		writeFile(join(directory, "summary.md"), renderTraceSummary(report)),
 		writeFile(join(directory, "trace.txt"), renderTraceText(report)),
 		writeFile(join(directory, "trace.json"), json),
 	]);
+};
+
+/** GitHub discards a step's whole summary when its file is larger than this. */
+const stepSummaryLimit = 1_048_576;
+
+/** Append the summary to a GitHub step summary file, shortened to the space left in it. */
+export const appendTraceSummary = async (report: WorkflowTrace, path: string): Promise<void> => {
+	const file = await open(path, "a");
+	try {
+		const { size } = await file.stat();
+		await file.appendFile(renderTraceSummary(report, stepSummaryLimit - size));
+	} finally {
+		await file.close();
+	}
 };
 
 export const reportWorkflowTrace = action({
@@ -68,7 +79,7 @@ export const reportWorkflowTrace = action({
 			...(input.operations === "" ? {} : { operations: input.operations }),
 		});
 		await writeWorkflowTrace(report, input.output);
-		await appendFile(summary, renderTraceSummary(report));
+		await appendTraceSummary(report, summary);
 		log.info(renderTraceText(report));
 		return {};
 	},
