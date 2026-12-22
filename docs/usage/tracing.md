@@ -187,7 +187,8 @@ outstanding operations, Hollywood rejects it. On early failure, outstanding
 spans end at collection with `hollywood.result=unfinished` and
 `hollywood.timing.partial=true`. Their duration is the observed portion, not
 total execution time. Later completion does not change the exported trace.
-Starting work after closure fails.
+An action that has returned cannot start another operation, even while its
+caller is still running.
 
 An export failure rejects the run. If both execution and export fail, an
 `AggregateError` preserves both errors, with the action error first. A hard

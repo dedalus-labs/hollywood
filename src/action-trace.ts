@@ -58,6 +58,7 @@ export class ActionTracer {
 	readonly #recorder: TraceRecorder;
 	readonly #context: Context;
 	readonly #parent: ActionTracer | undefined;
+	#returned = false;
 
 	constructor(recorder: TraceRecorder, context: Context = ROOT_CONTEXT, parent?: ActionTracer) {
 		this.#recorder = recorder;
@@ -79,6 +80,7 @@ export class ActionTracer {
 					throw new ActionTraceError("Action returned with unfinished operations.");
 				return value;
 			} finally {
+				action.#returned = true;
 				if (this.#parent === undefined) action.#close();
 			}
 		}, attributes);
@@ -120,7 +122,7 @@ export class ActionTracer {
 		run: (span: Span, context: Context) => Promise<Value>,
 		attributes: Attributes = {},
 	): Promise<Value> {
-		if (this.#recorder.closed) throw new ActionTraceError("Action trace is closed.");
+		if (this.#returned || this.#recorder.closed) throw new ActionTraceError("Action trace is closed.");
 		const parent = this.#recorder.contexts.getStore()?.get(this) ?? this.#context;
 		// One monotonic clock avoids per-span wall-clock rounding at parent boundaries.
 		const span = this.#recorder.tracer.startSpan(name, { startTime: hrTime(), attributes: {
