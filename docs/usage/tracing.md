@@ -179,11 +179,15 @@ reads use the label `Read file`. Arguments, paths, environment values,
 outputs, and error messages are excluded. Group names, action names, and
 explicit root attributes must be safe to include in an artifact.
 
-Await every operation. If an action returns with outstanding operations,
-Hollywood rejects it. On early failure, outstanding spans end at collection
-with `hollywood.result=unfinished` and `hollywood.timing.partial=true`. Their
-duration is the observed portion, not total execution time. Later completion
-does not change the exported trace. Starting work after closure fails.
+Each operation belongs to the action whose context started it, even when an
+external event or another action triggers the call.
+
+Await every operation. If an action, including a nested one, returns with
+outstanding operations, Hollywood rejects it. On early failure, outstanding
+spans end at collection with `hollywood.result=unfinished` and
+`hollywood.timing.partial=true`. Their duration is the observed portion, not
+total execution time. Later completion does not change the exported trace.
+Starting work after closure fails.
 
 An export failure rejects the run. If both execution and export fail, an
 `AggregateError` preserves both errors, with the action error first. A hard

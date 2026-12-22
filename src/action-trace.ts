@@ -28,37 +28,109 @@ export class ActionTraceError extends Error {
 }
 
 /** A private async context keeps concurrent actions independent of global telemetry. */
-export class ActionTracer {
-	readonly #context = new AsyncLocalStorage<Context>();
-	readonly #pending = new Set<Span>();
+class TraceRecorder {
+	/** Maps each action to its innermost open operation on the current async path. */
+	readonly contexts = new AsyncLocalStorage<ReadonlyMap<ActionTracer, Context>>();
 	readonly #exporter = new InMemorySpanExporter();
 	readonly #provider = new TracerProvider({
 		sampler: new AlwaysOnSampler(),
 		resource: resourceFromAttributes({ "service.name": "hollywood" }),
 		spanProcessors: [new SimpleSpanProcessor({ exporter: this.#exporter })],
 	});
-	readonly #tracer = this.#provider.getTracer("@dedalus-labs/hollywood/runtime");
-	#closed = false;
+	readonly tracer = this.#provider.getTracer("@dedalus-labs/hollywood/runtime");
+	closed = false;
 
-	async run<Value>(
-		kind: "action" | "command" | "file" | "group",
+	async finish(onEnd: ActionTraceOptions["onEnd"]): Promise<void> {
+		try {
+			await this.#provider.forceFlush();
+			await onEnd([...this.#exporter.getFinishedSpans()]);
+		} finally {
+			this.contexts.disable();
+			await this.#provider.shutdown();
+		}
+	}
+}
+
+/** Owns every operation started through one action's services, whatever async path starts it. */
+export class ActionTracer {
+	/** Unfinished operations of this action and of the actions it called. */
+	readonly #pending = new Set<Span>();
+	readonly #recorder: TraceRecorder;
+	readonly #context: Context;
+	readonly #parent: ActionTracer | undefined;
+
+	constructor(recorder: TraceRecorder, context: Context = ROOT_CONTEXT, parent?: ActionTracer) {
+		this.#recorder = recorder;
+		this.#context = context;
+		this.#parent = parent;
+	}
+
+	/** Run an action that must finish its own operations. The outermost one closes the trace. */
+	action<Value>(
+		name: string,
+		run: (action: ActionTracer) => Promise<Value>,
+		attributes?: Attributes,
+	): Promise<Value> {
+		return this.#record("action", name, async (_, context) => {
+			const action = new ActionTracer(this.#recorder, context, this);
+			try {
+				const value = await run(action);
+				if (action.#pending.size > 0)
+					throw new ActionTraceError("Action returned with unfinished operations.");
+				return value;
+			} finally {
+				if (this.#parent === undefined) action.#close();
+			}
+		}, attributes);
+	}
+
+	/** Run an operation that parents this action's later operations on the same async path. */
+	run<Value>(
+		kind: "command" | "file" | "group",
 		name: string,
 		run: (span: Span) => Promise<Value>,
+	): Promise<Value> {
+		const { contexts } = this.#recorder;
+		return this.#record(kind, name, (span, context) =>
+			contexts.run(new Map(contexts.getStore()).set(this, context), () => run(span)));
+	}
+
+	#start(span: Span): void {
+		this.#pending.add(span);
+		if (this.#parent !== undefined) this.#parent.#start(span);
+	}
+
+	#finish(span: Span): void {
+		this.#pending.delete(span);
+		if (this.#parent !== undefined) this.#parent.#finish(span);
+	}
+
+	#close(): void {
+		this.#recorder.closed = true;
+		const end = hrTime();
+		for (const span of this.#pending) {
+			span.setAttributes({ "hollywood.result": "unfinished", "hollywood.timing.partial": true });
+			span.end(end);
+		}
+	}
+
+	async #record<Value>(
+		kind: "action" | "command" | "file" | "group",
+		name: string,
+		run: (span: Span, context: Context) => Promise<Value>,
 		attributes: Attributes = {},
 	): Promise<Value> {
-		if (this.#closed) throw new ActionTraceError("Action trace is closed.");
-		const parent = this.#context.getStore();
+		if (this.#recorder.closed) throw new ActionTraceError("Action trace is closed.");
+		const parent = this.#recorder.contexts.getStore()?.get(this) ?? this.#context;
 		// One monotonic clock avoids per-span wall-clock rounding at parent boundaries.
-		const span = this.#tracer.startSpan(name, { startTime: hrTime(), attributes: {
+		const span = this.#recorder.tracer.startSpan(name, { startTime: hrTime(), attributes: {
 			...attributes,
 			"hollywood.kind": kind,
 			"hollywood.timing.available": true,
-		} }, parent ?? ROOT_CONTEXT);
-		this.#pending.add(span);
+		} }, parent);
+		this.#start(span);
 		try {
-			const value = await this.#context.run(trace.setSpan(parent ?? ROOT_CONTEXT, span), () => run(span));
-			if (parent === undefined && this.#pending.size > 1)
-				throw new ActionTraceError("Action returned with unfinished operations.");
+			const value = await run(span, trace.setSpan(parent, span));
 			if (span.isRecording()) span.setAttribute("hollywood.result", "success");
 			return value;
 		} catch (error) {
@@ -69,18 +141,8 @@ export class ActionTracer {
 			}
 			throw error;
 		} finally {
-			const end = hrTime();
-			if (parent === undefined) {
-				this.#closed = true;
-				for (const pending of this.#pending) {
-					if (pending === span) continue;
-					pending.setAttributes({ "hollywood.result": "unfinished", "hollywood.timing.partial": true });
-					pending.end(end);
-				}
-				this.#pending.clear();
-			}
-			if (span.isRecording()) span.end(end);
-			this.#pending.delete(span);
+			if (span.isRecording()) span.end(hrTime());
+			this.#finish(span);
 		}
 	}
 
@@ -100,27 +162,17 @@ export class ActionTracer {
 			},
 		};
 	}
-
-	async finish(onEnd: ActionTraceOptions["onEnd"]): Promise<void> {
-		try {
-			await this.#provider.forceFlush();
-			await onEnd([...this.#exporter.getFinishedSpans()]);
-		} finally {
-			this.#context.disable();
-			await this.#provider.shutdown();
-		}
-	}
 }
 
 export const traceAction = async <Value>(
 	name: string,
 	options: ActionTraceOptions,
-	run: (tracer: ActionTracer) => Promise<Value>,
+	run: (action: ActionTracer) => Promise<Value>,
 ): Promise<Value> => {
-	const recorder = new ActionTracer();
+	const recorder = new TraceRecorder();
 	let result: { ok: true; value: Value } | { ok: false; error: unknown };
 	try {
-		result = { ok: true, value: await recorder.run("action", name, () => run(recorder), options.attributes) };
+		result = { ok: true, value: await new ActionTracer(recorder).action(name, run, options.attributes) };
 	} catch (error) {
 		result = { ok: false, error };
 	}
