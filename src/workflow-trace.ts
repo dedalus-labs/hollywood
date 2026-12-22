@@ -252,6 +252,10 @@ const interval = (source: TimingSource, anchor: number): Timing => {
 	}
 	const from = timestamp(start);
 	const to = timestamp(end);
-	if (to < from) throw new WorkflowTraceError("GitHub step completion precedes its start.");
+	if (to < from) {
+		// GitHub stamps work cancelled before it began with a completion just before its start.
+		if (source.conclusion === "cancelled") return { start: anchor, end: anchor, available: false };
+		throw new WorkflowTraceError("GitHub step completion precedes its start.");
+	}
 	return { start: from, end: to, available: true };
 };

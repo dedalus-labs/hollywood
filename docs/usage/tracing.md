@@ -30,9 +30,11 @@ that is still running. The collector rejects a missing exclusion ID or any
 remaining incomplete job. Passing an explicit attempt keeps reruns separate.
 
 Missing timestamps and skipped work have `hollywood.timing.available=false`.
-Their spans use zero-length intervals anchored to the parent for structural
-completeness. These intervals are not measurements. Invalid timestamps and
-negative measured intervals raise `WorkflowTraceError`.
+So does cancelled work whose completion precedes its start, which GitHub can
+report for jobs cancelled before they began. Other cancelled intervals keep
+their recorded timing. Unavailable spans use zero-length intervals anchored to
+the parent for structural completeness. These intervals are not measurements.
+Invalid timestamps and any other negative interval raise `WorkflowTraceError`.
 
 The collector owns a tracer provider per call and shuts it down before
 returning. It does not register a global provider or send spans to a backend.
@@ -50,6 +52,13 @@ and [OpenTelemetry JavaScript](https://opentelemetry.io/docs/languages/js/).
 It groups each job in a collapsible section and displays each step's name,
 duration, and a cascade on one shared time axis. Names are escaped before
 rendering. Missing measurements remain labeled `Unmeasured`.
+
+GitHub discards a step summary larger than 1 MiB.
+`appendTraceSummary(report, path)` appends the summary to a step summary file
+and shortens it to the space left there. Whole jobs lose their steps first,
+then their row, and failed jobs keep theirs longest. A note in the summary says
+when it is shortened. `renderTraceSummary(report, limit)` returns the same
+shortened summary as a string.
 
 `renderTraceText(report)` returns a text tree for terminal logs. Both renderers
 consume the same spans from `collectWorkflowTrace` and preserve their parentage.
@@ -115,7 +124,8 @@ const report = uses(reportWorkflowTrace, {
 Give the reporter `actions: read` and `contents: read` permissions and an
 `always()` condition. Upload `.hollywood/trace` with `actions/upload-artifact`,
 using `include-hidden-files: true` and `if-no-files-found: error`. The action
-writes `summary.md` to `GITHUB_STEP_SUMMARY` and prints `trace.txt` in its logs.
+appends the summary to `GITHUB_STEP_SUMMARY` and prints `trace.txt` in its logs.
+The `summary.md` file is always complete, even when the step summary is shortened.
 The artifact also contains `trace.html` and standard OTLP `trace.json`.
 
 The reporter uses GitHub.com's `job.check_run_id` context as its job ID.
@@ -131,9 +141,10 @@ hollywood trace OWNER/REPOSITORY RUN_ID --attempt 1 --output .hollywood/trace
 ```
 
 Open `.hollywood/trace/trace.html` locally. Pass `--summary PATH` to append the
-same summary to another file. The collector pins the requested attempt, so a
-rerun cannot silently combine jobs from two attempts. The CLI writes generated
-report files into the output directory, replacing files with the same names.
+summary to another file, up to 1 MiB in total. The collector pins the requested
+attempt, so a rerun cannot silently combine jobs from two attempts. The CLI
+writes generated report files into the output directory, replacing files with
+the same names.
 
 
 The [trace example workflow](https://github.com/dedalus-labs/hollywood/blob/2518f057bdf25e816ae9ae94687512ce8e77de50/gha/tracing.ts) exercises a workload and
@@ -168,11 +179,15 @@ reads use the label `Read file`. Arguments, paths, environment values,
 outputs, and error messages are excluded. Group names, action names, and
 explicit root attributes must be safe to include in an artifact.
 
-Await every operation. If an action returns with outstanding operations,
-Hollywood rejects it. On early failure, outstanding spans end at collection
-with `hollywood.result=unfinished` and `hollywood.timing.partial=true`. Their
-duration is the observed portion, not total execution time. Later completion
-does not change the exported trace. Starting work after closure fails.
+Each operation belongs to the action whose context started it, even when an
+external event or another action triggers the call.
+
+Await every operation. If an action, including a nested one, returns with
+outstanding operations, Hollywood rejects it. On early failure, outstanding
+spans end at collection with `hollywood.result=unfinished` and
+`hollywood.timing.partial=true`. Their duration is the observed portion, not
+total execution time. Later completion does not change the exported trace.
+Starting work after closure fails.
 
 An export failure rejects the run. If both execution and export fail, an
 `AggregateError` preserves both errors, with the action error first. A hard
