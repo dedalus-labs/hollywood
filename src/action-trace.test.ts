@@ -68,6 +68,36 @@ test("trace payload excludes command arguments, paths, output, environment, and 
 	assert.equal(spans.at(-1)?.status.code, SpanStatusCode.ERROR);
 });
 
+class ClassLog {
+	#text = "";
+	info(message: string) { this.#text += `info:${message};`; }
+	warning(message: string) { this.#text += `warning:${message};`; }
+	async group<Value>(name: string, run: () => Promise<Value>) { this.#text += `group:${name};`; return run(); }
+	transcript() { return this.#text; }
+}
+const createPlainLog = () => ({
+	text: "",
+	info(message: string) { this.text += `info:${message};`; },
+	warning(message: string) { this.text += `warning:${message};`; },
+	async group<Value>(name: string, run: () => Promise<Value>) { this.text += `group:${name};`; return run(); },
+	transcript() { return this.text; },
+});
+
+test.each([
+	{ kind: "class", createLog: () => new ClassLog() },
+	{ kind: "plain", createLog: createPlainLog },
+])("tracing forwards every message to a stateful $kind logger", async ({ createLog }) => {
+	let spans: readonly ReadableSpan[] = [];
+	const log = createLog();
+	await runAction(define(async (context) => {
+		context.log.info("start");
+		await context.log.group("Build", async () => context.log.warning("careful"));
+		return {};
+	}), { ...services, log, trace: { onEnd: async (recorded) => { spans = recorded; } } });
+	assert.equal(log.transcript(), "info:start;group:Build;warning:careful;");
+	assert.deepEqual(spans.map((span) => span.name), ["Build", "Example"]);
+});
+
 test("allowed nonzero exits remain successful operations", async () => {
 	let spans: readonly ReadableSpan[] = [];
 	await runAction(define(async ({ exec }) => {

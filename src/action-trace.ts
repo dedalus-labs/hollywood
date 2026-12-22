@@ -94,7 +94,8 @@ export class ActionTracer {
 			}),
 			fs: { readText: (path) => this.run("file", "Read file", () => services.fs.readText(path)) },
 			log: {
-				...services.log,
+				info: (message) => services.log.info(message),
+				warning: (message) => services.log.warning(message),
 				group: (name, run) => this.run("group", name, () => services.log.group(name, run)),
 			},
 		};
