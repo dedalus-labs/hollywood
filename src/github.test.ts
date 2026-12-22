@@ -84,16 +84,20 @@ const captureSummary = () => {
 
 const ansiPattern = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`);
 
+const stubTraceEnvironment = (output: string): void => {
+	for (const [name, value] of Object.entries({
+		GITHUB_REPOSITORY: "acme/project", GITHUB_RUN_ID: "7", GITHUB_RUN_ATTEMPT: "2",
+		HOLLYWOOD_TRACE_DIR: output, HOLLYWOOD_TRACE_JOB_ID: "42", HOLLYWOOD_TRACE_STEP_NAME: "Run tests",
+	})) vi.stubEnv(name, value);
+};
+
 for (const [exitCode, brokenExport] of [[0, false], [7, false], [7, true]] as const) {
 	test(`GitHub native recording: exit ${exitCode}, export failure ${brokenExport}`, async () => {
 		const directory = await mkdtemp(join(tmpdir(), "hollywood-github-trace-"));
 		onTestFinished(async () => { vi.unstubAllEnvs(); await rm(directory, { recursive: true, force: true }); });
 		const output = brokenExport ? join(directory, "blocked") : directory;
 		if (brokenExport) await writeFile(output, "occupied");
-		for (const [name, value] of Object.entries({
-			GITHUB_REPOSITORY: "acme/project", GITHUB_RUN_ID: "7", GITHUB_RUN_ATTEMPT: "2",
-			HOLLYWOOD_TRACE_DIR: output, HOLLYWOOD_TRACE_JOB_ID: "42", HOLLYWOOD_TRACE_STEP_NAME: "Run tests",
-		})) vi.stubEnv(name, value);
+		stubTraceEnvironment(output);
 		const failures: string[] = [];
 		const result = await runGitHubAction(action({
 			name: "Test action", description: "Native trace fixture", inputs: {}, outputs: {},
@@ -123,6 +127,35 @@ for (const [exitCode, brokenExport] of [[0, false], [7, false], [7, true]] as co
 		assert.deepEqual(recording.identity, { repository: "acme/project", runId: 7, attempt: 2, jobId: 42, stepName: "Run tests" });
 		assert.equal(recording.spans.length, 2);
 		assert.equal(recording.root.attributes["hollywood.result"], exitCode === 0 ? "success" : "failure");
+	});
+}
+
+for (const tracing of ["disabled", "exported", "blocked"] as const) {
+	test(`an action's own aggregate error reports only its summary: tracing ${tracing}`, async () => {
+		const directory = await mkdtemp(join(tmpdir(), "hollywood-github-aggregate-"));
+		onTestFinished(async () => { vi.unstubAllEnvs(); await rm(directory, { recursive: true, force: true }); });
+		const output = join(directory, "traces");
+		if (tracing === "blocked") await writeFile(output, "occupied");
+		if (tracing !== "disabled") stubTraceEnvironment(output);
+		const failures: string[] = [];
+		await runGitHubAction(action({
+			name: "Fetch package", description: "Mirror fixture", inputs: {}, outputs: {},
+			run: () => Promise.any([
+				Promise.reject(new Error("first-mirror-marker")),
+				Promise.reject(new Error("second-mirror-marker")),
+			]),
+		}), {
+			core: {
+				getInput: () => "", group: async (_name, run) => run(), info: () => {}, warning: () => {},
+				setOutput: () => {}, setFailed: (message) => { failures.push(message); },
+			},
+			runner: { uidGid: "1001:1001" },
+		});
+		const report = failures.join("\n");
+		assert.doesNotMatch(report, /mirror-marker/);
+		if (tracing === "blocked")
+			assert.match(report, /^Action failed and its trace could not be exported\.\nAll promises were rejected\nEEXIST.*$/);
+		else assert.equal(report, "All promises were rejected");
 	});
 }
 

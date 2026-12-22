@@ -19,7 +19,7 @@ import type {
 } from "./script";
 import { currentRunner, nodeFs } from "./local";
 import { toGitHubName } from "./names";
-import { runAction } from "./script";
+import { ActionTraceExportError, runAction } from "./script";
 
 export type GitHubInputOptions = Readonly<{
 	required?: boolean;
@@ -496,7 +496,7 @@ const formatSummaryCell = (cell: SummaryCell): string => {
 };
 
 const errorMessage = (error: unknown): string => {
-	if (error instanceof AggregateError)
+	if (error instanceof ActionTraceExportError)
 		return [error.message, ...error.errors.map(errorMessage)].join("\n");
 	if (error instanceof Error) {
 		return error.message;
