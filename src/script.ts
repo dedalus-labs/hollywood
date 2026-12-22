@@ -1,3 +1,5 @@
+import type { ActionTraceOptions, ActionTracer } from "./action-trace";
+
 export type InputKind = "boolean" | "choice" | "integer" | "path" | "string";
 
 type ScalarInputDefault<Kind extends Exclude<InputKind, "choice">> = Kind extends "boolean"
@@ -188,6 +190,7 @@ export type RunActionOptions<Inputs extends InputDefinitions> = Readonly<{
 	log?: ScriptLog;
 	runner: RunnerContext;
 	summary?: ScriptSummary;
+	trace?: ActionTraceOptions;
 }>;
 
 export const action = <
@@ -211,11 +214,15 @@ export const runAction = async <
 		runner: options.runner,
 		summary: options.summary ?? silentSummary,
 	};
-	return scriptAction.run({
-		...services,
-		call: createActionCall(services),
-		input: parseActionInputs(scriptAction.inputs, options.with),
-	});
+	const execute = (tracer?: ActionTracer) =>
+		scriptAction.run({
+			...(tracer?.services(services) ?? services),
+			call: createActionCall(services, tracer),
+			input: parseActionInputs(scriptAction.inputs, options.with),
+		});
+	if (options.trace === undefined) return execute();
+	const { traceAction } = await import("./action-trace");
+	return traceAction(scriptAction.name, options.trace, execute);
 };
 
 export const stringInput = <const Definition extends Omit<InputDefinition<"string">, "kind">>(
@@ -285,15 +292,15 @@ const parseActionInputs = <const Inputs extends InputDefinitions>(
 	return mapToObject(parsed) as ActionInputValues<Inputs>;
 };
 
-const createActionCall = (services: ScriptActionServices): ScriptActionCall => {
-	const call: ScriptActionCall = async (scriptAction, input) =>
-		scriptAction.run({
-			...services,
-			call,
+const createActionCall = (services: ScriptActionServices, tracer?: ActionTracer): ScriptActionCall =>
+	async (scriptAction, input) => {
+		const execute = (child?: ActionTracer) => scriptAction.run({
+			...(child?.services(services) ?? services),
+			call: createActionCall(services, child),
 			input: parseActionCallInputs(scriptAction.inputs, input),
 		});
-	return call;
-};
+		return tracer === undefined ? execute() : tracer.action(scriptAction.name, execute);
+	};
 
 const parseActionCallInputs = <const Inputs extends InputDefinitions>(
 	inputs: Inputs,
