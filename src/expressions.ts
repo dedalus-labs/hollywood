@@ -414,6 +414,7 @@ function githubExpressionContexts(): string[] {
 		"secrets",
 		"steps",
 		"job",
+		"jobs",
 		"runner",
 		"env",
 	];
