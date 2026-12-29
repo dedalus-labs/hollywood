@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.0.8](https://github.com/dedalus-labs/hollywood/compare/v0.0.7...v0.0.8) (2026-12-29)
+
+
+### Features
+
+* **tracing:** add a job overview to the explorer ([#134](https://github.com/dedalus-labs/hollywood/issues/134)) ([8ce6b34](https://github.com/dedalus-labs/hollywood/commit/8ce6b34785c9ac186e33ff2bd1f172ec90b8f815))
+* **tracing:** add an offline span explorer ([#133](https://github.com/dedalus-labs/hollywood/issues/133)) ([b56117f](https://github.com/dedalus-labs/hollywood/commit/b56117fc6bff3025df9efcdf26196dde71eea572))
+* **tracing:** attach native operations to workflow steps ([#137](https://github.com/dedalus-labs/hollywood/issues/137)) ([bb36c29](https://github.com/dedalus-labs/hollywood/commit/bb36c2947e58b6d11d7b4840d26bd3cbf4fcbfb4))
+* **tracing:** collect workflow attempts as spans ([#130](https://github.com/dedalus-labs/hollywood/issues/130)) ([57d1914](https://github.com/dedalus-labs/hollywood/commit/57d191494fbf7126e86e4b2aa0ef230b77982d41))
+* **tracing:** enable native operation workflow recording ([#138](https://github.com/dedalus-labs/hollywood/issues/138)) ([a9a501c](https://github.com/dedalus-labs/hollywood/commit/a9a501c75e0318e91deec0ce11301c7a2f482ae0))
+* **tracing:** publish workflow trace reports ([#135](https://github.com/dedalus-labs/hollywood/issues/135)) ([8f09bed](https://github.com/dedalus-labs/hollywood/commit/8f09bede72ec9526cbbecdf54b1338ee70a8f695))
+* **tracing:** record action operation spans ([#136](https://github.com/dedalus-labs/hollywood/issues/136)) ([3ab2b65](https://github.com/dedalus-labs/hollywood/commit/3ab2b65ad993f9ba7b9b2fc9988e0219bcf7947d))
+* **tracing:** render span cascades in summaries ([#131](https://github.com/dedalus-labs/hollywood/issues/131)) ([818318c](https://github.com/dedalus-labs/hollywood/commit/818318c9852472a99664abbe5426be0dc3c07d0e))
+
+
+### Bug Fixes
+
+* **tracing:** exclude reused jobs from rerun timings ([#155](https://github.com/dedalus-labs/hollywood/issues/155)) ([4760f9c](https://github.com/dedalus-labs/hollywood/commit/4760f9c802a215c91d5cd0a8ef1ec99363a9ea91))
+
 ## [0.0.7](https://github.com/dedalus-labs/hollywood/compare/v0.0.6...v0.0.7) (2026-12-28)
 
 
