@@ -729,6 +729,30 @@ test("renderWorkflowFile supports reusable workflow jobs", () => {
 	assert.match(content, /apply_enabled: true/);
 });
 
+test("reusable workflow outputs can reference jobs", () => {
+	const digest = expr("jobs.build.outputs.digest");
+	const file = generateWorkflowFile({
+		sourcePath: "ci/build.ts",
+		sourceRoot: "ci",
+		workflowsDir: ".github/workflows",
+		generatedAt: new Date(0),
+		workflow: workflow({
+			name: "Build",
+			on: { workflow_call: { outputs: { digest: { value: digest } } } },
+			jobs: {
+				build: job({
+					"runs-on": "ubuntu-latest",
+					outputs: { digest: "abc" },
+					steps: [{ run: command({ file: "echo", args: ["build"] }) }],
+				}),
+			},
+		}),
+	});
+
+	assert.ok(renderWorkflowFile(file).includes("value: ${{ jobs.build.outputs.digest }}"));
+	assert.throws(() => expr("jobz.build.outputs.digest"), /Unrecognized named-value/);
+});
+
 test("expr validates GitHub expression syntax before YAML generation", () => {
 	assert.equal(
 		expr("format('{0}-{1}', github.workflow, github.ref)"),

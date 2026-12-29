@@ -3,7 +3,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "vitest";
 
-import { parseActionResult, runContainerAction } from "./container-action";
+import { parseActionResult } from "./container-action";
+import { runContainerAction } from "./index";
 import type { ContainerProvider } from "./container";
 
 const image =
@@ -68,7 +69,7 @@ containerProviderTest(
 				exportName: "inspect",
 				image,
 				provider: required(runtimeProvider),
-				source,
+				source: "inspect.ts",
 				with: { value: "hello" },
 				workspace,
 			});

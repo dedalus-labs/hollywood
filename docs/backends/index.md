@@ -1,9 +1,10 @@
 # Execution providers
 
-Execution providers run Hollywood's fast action executor or an official GitHub
-runner in a local Linux container.
+By default, `hollywood run` loads the action on your machine and runs it with
+Node.js. Only run sources you trust. The action inherits your environment
+and can use your files and credentials.
 
-`hollywood run` requires one provider:
+To run the action in a Linux container, pass `--provider` with one of:
 
 - `docker`.
 - `podman`.
@@ -36,7 +37,7 @@ The default image derives from GitHub's official, digest-pinned
 image. The upstream image publishes native Linux `amd64` and `arm64`
 manifests. Hollywood supports those two image architectures.
 
-`hollywood run` executes the bundled action directly with Node 24. This mode
+With a provider, `hollywood run` executes the bundle with Node 24. This mode
 does not invoke `Runner.Listener` or `Runner.Worker`. It verifies the action
 bundle, selected userspace image, workspace mount, inputs, and configured
 file-command paths.

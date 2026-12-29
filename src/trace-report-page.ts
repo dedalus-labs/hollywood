@@ -87,6 +87,9 @@ h1 {
 	display:grid; grid-template-columns:230px 1fr 85px; align-items:center;
 	gap:20px; min-height:23px; font-size:11px; color:#68768d
 }
+.overview .bar {
+	height:12px
+}
 .overview-job>span {
 	white-space:nowrap; overflow:hidden; text-overflow:ellipsis
 }
@@ -297,9 +300,13 @@ h1 {
 #empty {
 	font-size:13px; color:#8591a3; padding:30px; text-align:center
 }
-#inspector {
+.sidebar {
+	display:flex; flex-direction:column;
 	border-left:1px solid var(--line); padding:25px 22px; background:#fbfcfe;
-	overflow-wrap:anywhere; max-height:760px; overflow:auto
+	overflow-wrap:anywhere; max-height:760px
+}
+#inspector {
+	overflow:auto
 }
 .inspector-kicker {
 	font-size:11px; color:#66758c; margin:0 0 11px; text-transform:capitalize
@@ -371,7 +378,7 @@ footer {
 	.workspace {
 		grid-template-columns:minmax(0,1fr)
 	}
-	#inspector {
+	.sidebar {
 		border-left:0; border-top:1px solid var(--line); max-height:300px
 	}
 	.trace-scroll {
@@ -448,7 +455,7 @@ let selectedNode = root;
 const firstJob = root.querySelector(':scope > details');
 if (firstJob) firstJob.open = true;
 function filter() {
-  const query = search.value.toLocaleLowerCase();
+  const query = search.value.toLowerCase();
   const errorsOnly = errors.getAttribute('aria-pressed') === 'true';
   const matching = new Set();
   for (const node of nodes) {

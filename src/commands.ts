@@ -27,6 +27,7 @@ import {
 import { createRunnerCommand } from "./runner-cli";
 import { createTraceCommand } from "./trace-cli";
 import {
+	runAction,
 	type InputDefinitions,
 	type OutputDefinitions,
 	type ScriptAction,
@@ -47,15 +48,19 @@ export type GenerateOptions = Readonly<{
 }>;
 
 export type RunOptions = Readonly<{
-	actionRuntime?: string;
 	exportName: string;
-	hostExec?: ScriptExec;
-	image: string;
 	inputs: readonly string[];
-	provider: ContainerProvider;
 	source: string;
 	workspace: string;
-}>;
+}> & (
+	| Readonly<{ provider?: never; image?: never }>
+	| Readonly<{
+			provider: ContainerProvider;
+			image: string;
+			actionRuntime?: string;
+			hostExec?: ScriptExec;
+	  }>
+);
 
 export type CheckOptions = Readonly<{
 	generated: boolean;
@@ -142,21 +147,25 @@ export const createCli = (
 
 	program
 		.command("run")
-		.description("Run an exported Hollywood action in a local container.")
+		.description("Run a trusted action on this machine, or select a container provider.")
 		.argument("<source>", "Source file that exports a Hollywood action.")
 		.requiredOption("--export <name>", "Action export name.")
-		.option("--image <reference>", "Digest-pinned runner image.", githubActionsRunnerImage)
-		.requiredOption(
+		.option("--image <reference>", "Digest-pinned runner image. Requires --provider.")
+		.option(
 			"--provider <provider>",
 			"Container provider: container, docker, or podman.",
 			parseContainerProvider,
 		)
 		.option("--with <name=value>", "Action input.", collect, [] as string[])
 		.action(async (source, options) => {
+			if (options.image !== undefined && options.provider === undefined) {
+				throw new Error("--image requires --provider");
+			}
 			const runOptions = {
-				image: options.image,
+				...(options.provider === undefined
+					? {}
+					: { provider: options.provider, image: options.image ?? githubActionsRunnerImage }),
 				inputs: options.with,
-				provider: options.provider,
 				source,
 				workspace: process.cwd(),
 				exportName: options.export,
@@ -184,15 +193,21 @@ export const generate = async (options: GenerateOptions, io: CliIo): Promise<voi
 };
 
 export const run = async (options: RunOptions, io: CliIo): Promise<void> => {
+	const inputs = parseInputPairs(options.inputs);
+	if (options.provider === undefined) {
+		return withHollywoodModule(options.source, async (module) => {
+			const selected = module[options.exportName];
+			if (!isScriptAction(selected)) {
+				throw new Error(`${options.exportName} is not a Hollywood action in ${options.source}`);
+			}
+			const outputs = await runAction(selected, { with: inputs });
+			writeOutputs(outputs, io);
+		});
+	}
+
 	const result = await runContainerAction({
-		...(options.actionRuntime === undefined ? {} : { actionRuntime: options.actionRuntime }),
-		exportName: options.exportName,
-		image: options.image,
-		provider: options.provider,
-		source: options.source,
-		with: parseInputPairs(options.inputs),
-		workspace: options.workspace,
-		...(options.hostExec === undefined ? {} : { hostExec: options.hostExec }),
+		...options,
+		with: inputs,
 	});
 	if (result.stdout.length > 0) {
 		io.writeOut(result.stdout);
@@ -203,7 +218,11 @@ export const run = async (options: RunOptions, io: CliIo): Promise<void> => {
 		}
 		io.writeErr(result.stderr);
 	}
-	const entries = Object.entries(result.outputs);
+	writeOutputs(result.outputs, io);
+};
+
+const writeOutputs = (outputs: Readonly<Record<string, string>>, io: CliIo): void => {
+	const entries = Object.entries(outputs);
 	if (entries.length === 0) {
 		io.writeOut("ok\t(no outputs)\n");
 		return;
@@ -685,7 +704,13 @@ const discoverGeneratedFiles = async (
 	return files;
 };
 
-const loadHollywoodModule = async (sourceFile: string): Promise<HollywoodModule> => {
+const loadHollywoodModule = (sourceFile: string): Promise<HollywoodModule> =>
+	withHollywoodModule(sourceFile, (module) => module);
+
+const withHollywoodModule = async <Value>(
+	sourceFile: string,
+	use: (module: HollywoodModule) => Value | Promise<Value>,
+): Promise<Value> => {
 	const dir = await mkdtemp(`${tmpdir()}/hollywood-source-`);
 	const outfile = `${dir}/source.mjs`;
 	try {
@@ -703,7 +728,8 @@ const loadHollywoodModule = async (sourceFile: string): Promise<HollywoodModule>
 			platform: "node",
 			sourcemap: "inline",
 		});
-		return (await import(pathToFileURL(outfile).href)) as HollywoodModule;
+		const module: HollywoodModule = await import(pathToFileURL(outfile).href);
+		return await use(module);
 	} finally {
 		await rm(dir, { force: true, recursive: true });
 	}

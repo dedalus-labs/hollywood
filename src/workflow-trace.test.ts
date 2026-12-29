@@ -2,7 +2,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reportWorkflowTrace, writeWorkflowTrace } from "./tracing";
-import { renderTraceHtml, renderTraceSummary, renderTraceText } from "./trace-report";
+import { formatTraceDuration, renderTraceHtml, renderTraceSummary, renderTraceText } from "./trace-report";
 import assert from "node:assert/strict";
 import { Octokit } from "@octokit/rest";
 import { SpanStatusCode } from "@opentelemetry/api";
@@ -183,6 +183,16 @@ test("parallel spans preserve recorded intervals and parent relationships", asyn
 	assert.ok(jobs.every((span) => span.parentSpanContext?.spanId === root?.spanContext().spanId));
 });
 
+test("a job that fails to start marks the workflow as failed", async () => {
+	const report = await collectWorkflowTrace(
+		options,
+		client([{ ...job, conclusion: "startup_failure", steps: [] }]),
+	);
+	const root = report.spans.find((span) => span.attributes["hollywood.kind"] === "workflow");
+	assert.equal(root?.attributes["hollywood.result"], "failure");
+	assert.equal(root?.status.code, SpanStatusCode.ERROR);
+});
+
 test("unmeasured and failed steps differ from successful zero-duration work", async () => {
 	const report = await collectWorkflowTrace(
 		options,
@@ -253,6 +263,7 @@ test("jobs cancelled before starting are unmeasured and leave sibling timings in
 	const find = (name: string) => report.spans.find((span) => span.name === name);
 	assert.equal(find("Never started")?.attributes["hollywood.timing.available"], false);
 	assert.equal(find("Never started")?.attributes["hollywood.result"], "cancelled");
+	assert.match(renderTraceSummary(report), /cancelled/);
 	assert.deepEqual(find("Never started")?.duration, [0, 0]);
 	for (const name of ["CI", "Build", "Compile"]) {
 		assert.equal(find(name)?.attributes["hollywood.timing.available"], true);
@@ -337,6 +348,21 @@ test("an entirely skipped workload has no measured window", async () => {
 		client([{ ...job, conclusion: "skipped", started_at: end, completed_at: start, steps: [] }]),
 	);
 	assert.ok(report.spans.every((span) => span.attributes["hollywood.timing.available"] === false));
+});
+
+test("rounded durations carry into seconds and minutes", () => {
+	assert.deepEqual(
+		[999.9, 59_994, 59_999, 119_949, 119_999].map(formatTraceDuration),
+		["1.00 s", "59.99 s", "1m 0.0s", "1m 59.9s", "2m 0.0s"],
+	);
+});
+
+test("workflow and span names stay on one terminal line", async () => {
+	const name = "Build\nCI\u001b[31m";
+	const report = await collectWorkflowTrace(options, client([{ ...job, name }]));
+	const text = renderTraceText({ ...report, name });
+	assert.equal(text.split("\n")[0], "Hollywood / Build CI [31m / attempt 2");
+	assert.ok(!text.includes(name));
 });
 
 test("summary and terminal views retain unmeasured and failed operations", async () => {
