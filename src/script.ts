@@ -1,3 +1,5 @@
+import { currentRunner, nodeExec, nodeFs, nodeLog } from "./local";
+
 export type InputKind = "boolean" | "choice" | "integer" | "path" | "string";
 
 type ScalarInputDefault<Kind extends Exclude<InputKind, "choice">> = Kind extends "boolean"
@@ -181,14 +183,23 @@ export type ScriptAction<
 	run: (context: ScriptActionContext<Inputs>) => Promise<ActionOutputValues<Outputs>>;
 }>;
 
+type Execution = Pick<ScriptActionServices, "exec" | "fs" | "runner">;
+
 export type RunActionOptions<Inputs extends InputDefinitions> = Readonly<{
 	with: WorkflowInputValues<Inputs>;
-	exec: ScriptExec;
-	fs: ScriptFs;
 	log?: ScriptLog;
-	runner: RunnerContext;
 	summary?: ScriptSummary;
-}>;
+}> & (Execution | Readonly<{ exec?: never; fs?: never; runner?: never }>);
+
+const nodeExecution: Execution = {
+	exec: nodeExec,
+	fs: nodeFs,
+	runner: {
+		get uidGid() {
+			return currentRunner().uidGid;
+		},
+	},
+};
 
 export const action = <
 	const Inputs extends InputDefinitions,
@@ -204,11 +215,16 @@ export const runAction = async <
 	scriptAction: ScriptAction<Inputs, Outputs>,
 	options: RunActionOptions<Inputs>,
 ): Promise<ActionOutputValues<Outputs>> => {
-	const services = {
-		exec: options.exec,
-		fs: options.fs,
-		log: options.log ?? silentLog,
-		runner: options.runner,
+	const injected = "exec" in options || "fs" in options || "runner" in options;
+	const { exec, fs, runner } = injected ? options : nodeExecution;
+	if (!exec || !fs || !runner) {
+		throw new Error("provide exec, fs and runner together");
+	}
+	const services: ScriptActionServices = {
+		exec,
+		fs,
+		runner,
+		log: options.log ?? (injected ? silentLog : nodeLog),
 		summary: options.summary ?? silentSummary,
 	};
 	return scriptAction.run({

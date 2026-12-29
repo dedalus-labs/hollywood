@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.0.7](https://github.com/dedalus-labs/hollywood/compare/v0.0.6...v0.0.7) (2026-12-28)
+
+
+### Features
+
+* **cli:** run trusted actions locally by default ([#150](https://github.com/dedalus-labs/hollywood/issues/150)) ([01bd5c1](https://github.com/dedalus-labs/hollywood/commit/01bd5c10501f12dfb4db504cf9ae06c878b20d32))
+
+
+### Bug Fixes
+
+* **deps:** resolve dependency audit failures ([#142](https://github.com/dedalus-labs/hollywood/issues/142)) ([d4c9b02](https://github.com/dedalus-labs/hollywood/commit/d4c9b02ad98ae72b50ad279ad9b03d67c591bbb0))
+* **expr:** accept jobs in reusable workflow outputs ([#152](https://github.com/dedalus-labs/hollywood/issues/152)) ([0f6da4b](https://github.com/dedalus-labs/hollywood/commit/0f6da4b4a084d601ad39e56df619bc46a2af7a1c))
+
+
+### Chores
+
+* **contributors:** vouch for anishraman19-ux ([#151](https://github.com/dedalus-labs/hollywood/issues/151)) ([90b01d2](https://github.com/dedalus-labs/hollywood/commit/90b01d2e6243c08ff6ad801e77f341283e45a390))
+* **contributors:** vouch for jeetusk0808 ([7111102](https://github.com/dedalus-labs/hollywood/commit/7111102593045928a9b6d52a938b68eb0f481999))
+* **contributors:** vouch for JeetuSK0808 ([#141](https://github.com/dedalus-labs/hollywood/issues/141)) ([7111102](https://github.com/dedalus-labs/hollywood/commit/7111102593045928a9b6d52a938b68eb0f481999))
+
 ## [0.0.6](https://github.com/dedalus-labs/hollywood/compare/v0.0.5...v0.0.6) (2026-10-07)
 
 
