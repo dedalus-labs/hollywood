@@ -16,6 +16,11 @@ Hollywood keeps the direct runtime dependency list small:
 | `@actions/expressions`      | GitHub expression parsing and validation.          |
 | `@actions/workflow-parser`  | GitHub workflow schema parsing and validation.     |
 | `@octokit/openapi-types`    | GitHub REST request and response types.             |
+| `@octokit/rest`             | Workflow runs, attempts and jobs from GitHub.      |
+| `@opentelemetry/api`        | Span types, context and status.                    |
+| `@opentelemetry/otlp-transformer` | Encode recorded spans as OTLP JSON.                |
+| `@opentelemetry/resources`  | Identify the service that produced each trace.     |
+| `@opentelemetry/sdk-trace`  | Record and export spans.                           |
 | `esbuild`                   | Local TypeScript source loading for the CLI.       |
 | `yaml`                      | Rendering generated action and workflow files.     |
 | `zod`                       | Runtime validation for external structured data.  |

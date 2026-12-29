@@ -49,7 +49,7 @@ text.
   toolkit.
 - Generate flat `.github/workflows/*.yml` files from deeper source paths.
 - Validate generated YAML with upstream GitHub Actions parsers before writing.
-- Use eight direct runtime dependencies, including five GitHub-maintained packages.
+- [Trace a workflow](usage/tracing.md) to see how long each job and step took.
 
 Hollywood does not emulate the GitHub runner worker protocol. Its connected
 runner mode starts GitHub's official listener and worker with a GitHub-issued
