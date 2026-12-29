@@ -112,6 +112,16 @@ test("parallel spans preserve recorded intervals and parent relationships", asyn
 	assert.ok(jobs.every((span) => span.parentSpanContext?.spanId === root?.spanContext().spanId));
 });
 
+test("a job that fails to start marks the workflow as failed", async () => {
+	const report = await collectWorkflowTrace(
+		options,
+		client([{ ...job, conclusion: "startup_failure", steps: [] }]),
+	);
+	const root = report.spans.find((span) => span.attributes["hollywood.kind"] === "workflow");
+	assert.equal(root?.attributes["hollywood.result"], "failure");
+	assert.equal(root?.status.code, SpanStatusCode.ERROR);
+});
+
 test("unmeasured and failed steps differ from successful zero-duration work", async () => {
 	const report = await collectWorkflowTrace(
 		options,
