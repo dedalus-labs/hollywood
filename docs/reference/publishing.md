@@ -18,6 +18,7 @@ Hollywood keeps the direct runtime dependency list small:
 | `@octokit/openapi-types`    | GitHub REST request and response types.             |
 | `@octokit/rest`             | Workflow runs, attempts and jobs from GitHub.      |
 | `@opentelemetry/api`        | Span types, context and status.                    |
+| `@opentelemetry/core`       | High-resolution time conversion.                   |
 | `@opentelemetry/otlp-transformer` | Encode recorded spans as OTLP JSON.                |
 | `@opentelemetry/resources`  | Identify the service that produced each trace.     |
 | `@opentelemetry/sdk-trace`  | Record and export spans.                           |
