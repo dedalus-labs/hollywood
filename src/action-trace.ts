@@ -11,7 +11,7 @@ import {
 	type ReadableSpan,
 } from "@opentelemetry/sdk-trace";
 
-import type { ScriptActionServices } from "./script";
+import { ActionTraceExportError, type ScriptActionServices } from "./script";
 
 /** Export one action's completed span tree, including partial work on failure. */
 export type ActionTraceOptions = Readonly<{
@@ -182,7 +182,7 @@ export const traceAction = async <Value>(
 		await recorder.finish(options.onEnd);
 	} catch (error) {
 		if (!result.ok)
-			throw new AggregateError([result.error, error], "Action failed and its trace could not be exported.");
+			throw new ActionTraceExportError([result.error, error], "Action failed and its trace could not be exported.");
 		throw error;
 	}
 	if (!result.ok) throw result.error;
