@@ -89,20 +89,13 @@ it with `npx hollywood ...`, or put `hollywood ...` inside an npm script.
 
 ## Runtime dependencies
 
-The package has eight direct runtime dependencies:
+Hollywood uses the GitHub Actions toolkit to parse workflows and run actions,
+Octokit to read workflow attempts, and OpenTelemetry to record spans.
+See [package.json](package.json) for exact versions and the
+[dependency table](docs/reference/publishing.md#dependency-boundary) for what each package does.
 
-- `@actions/core`
-- `@actions/exec`
-- `@actions/expressions`
-- `@actions/workflow-parser`
-- `@octokit/openapi-types`
-- `esbuild`
-- `yaml`
-- `zod`
-
-Five dependencies provide GitHub's action toolkit, expression parser,
-workflow parser, and REST API types. The published package contains runtime
-files, type declarations, package metadata, the README, and the license.
+The published package contains runtime files, type declarations, package
+metadata, the README, and the license.
 
 ## Before and after
 
@@ -277,7 +270,14 @@ There is no shell interpolation and no YAML quoting puzzle.
 
 ## Local runs
 
-Run an exported action in a persistent Linux container:
+Run the [hello action](docs/usage/local-testing.md#run-on-your-machine) with local Node.js:
+
+```bash
+npx hollywood run gha/hello.ts --export hello --with name=Sam
+```
+
+The action can read your files and environment and run commands with your
+permissions. Use `--provider` to run the bundle in a Linux container:
 
 ```bash
 npx hollywood run gha/containers/publish-image.ts \

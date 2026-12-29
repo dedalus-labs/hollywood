@@ -436,7 +436,7 @@ const root = nodes[0];
 const firstJob = root.querySelector(':scope > details');
 if (firstJob) firstJob.open = true;
 function filter() {
-  const query = search.value.toLocaleLowerCase();
+  const query = search.value.toLowerCase();
   const errorsOnly = errors.getAttribute('aria-pressed') === 'true';
   const matching = new Set();
   for (const node of nodes) {
