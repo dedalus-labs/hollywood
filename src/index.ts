@@ -43,6 +43,8 @@ export {
 } from "./script";
 
 export { currentRunner, nodeExec, nodeFs, nodeLog } from "./local";
+export { runContainerAction } from "./container-action";
+export type { ContainerActionOptions, ContainerActionResult } from "./container-action";
 export type {
 	RunnerContract,
 	RunnerDifference,

@@ -12,12 +12,14 @@ export const escapeTraceHtml = (value: string): string =>
 		.replaceAll('"', "&quot;");
 export const spanMilliseconds = (time: readonly [number, number]): number =>
 	time[0] * 1_000 + time[1] / 1_000_000;
-export const formatTraceDuration = (ms: number): string =>
-	ms < 1_000
-		? `${Math.round(ms)} ms`
-		: ms < 60_000
-			? `${(ms / 1_000).toFixed(2)} s`
-			: `${Math.floor(ms / 60_000)}m ${((ms % 60_000) / 1_000).toFixed(1)}s`;
+export const formatTraceDuration = (ms: number): string => {
+	const milliseconds = Math.round(ms);
+	if (milliseconds < 1_000) return `${milliseconds} ms`;
+	const centiseconds = Math.round(ms / 10);
+	if (centiseconds < 6_000) return `${(centiseconds / 100).toFixed(2)} s`;
+	const tenths = Math.round(ms / 100);
+	return `${Math.floor(tenths / 600)}m ${((tenths % 600) / 10).toFixed(1)}s`;
+};
 
 export type TraceNode = Readonly<{
 	span: ReadableSpan;
@@ -147,19 +149,17 @@ export const renderTraceSummary = (report: WorkflowTrace): string => {
 		return `${"·".repeat(offset)}${"━".repeat(length)}`;
 	};
 	const row = (node: TraceNode): string =>
-		`<tr><td>${failed(node.span) ? "🔴" : result(node.span) === "skipped" ? "⚪" : "🔵"} <a href="${url(attribute(node.span, "url.full"))}">${escapeTraceHtml(node.span.name)}</a></td><td align="right">${duration(node.span)}</td><td><code>${cascade(node.span)}</code></td></tr>`;
+		`<tr><td>${failed(node.span) ? "🔴" : result(node.span) === "success" ? "🔵" : "⚪"} <a href="${url(attribute(node.span, "url.full"))}">${escapeTraceHtml(node.span.name)}</a> ${escapeTraceHtml(result(node.span))}</td><td align="right">${duration(node.span)}</td><td><code>${cascade(node.span)}</code></td></tr>`;
 	return `<h2>Hollywood trace: ${escapeTraceHtml(report.name)}</h2>\n<p>${root.children.length} jobs. ${duration(root.span)} elapsed job window. Attempt ${report.attempt}.</p>\n<p>Bars share one time axis. Parallel spans overlap.</p>\n${root.children.map((job) => `<details><summary><b>${escapeTraceHtml(job.span.name)}</b> (${duration(job.span)})</summary><table><thead><tr><th>Span</th><th>Duration</th><th>Cascade</th></tr></thead><tbody>${row(job)}${job.children.map(row).join("")}</tbody></table></details>`).join("\n")}\n`;
 };
 
+const terminalName = (name: string): string => name.replace(/\p{Cc}/gu, " ");
+
 export const renderTraceText = (report: WorkflowTrace): string => {
 	const root = traceTree(report);
-	const lines = [`Hollywood / ${report.name} / attempt ${report.attempt}`, ""];
+	const lines = [`Hollywood / ${terminalName(report.name)} / attempt ${report.attempt}`, ""];
 	const visit = (node: TraceNode, prefix: string, branch: string): void => {
-		const name = [...displayName(node.span)]
-			.map((character) =>
-				character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127 ? " " : character,
-			)
-			.join("");
+		const name = terminalName(displayName(node.span));
 		lines.push(
 			`${(prefix + branch + name).padEnd(60)} ${duration(node.span).padStart(12)}  ${result(node.span)}`,
 		);
