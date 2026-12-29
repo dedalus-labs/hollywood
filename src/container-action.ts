@@ -36,7 +36,7 @@ export const runContainerAction = async (
 	const bundle = join(directory, "action.mjs");
 	try {
 		await buildContainerAction(
-			options.source,
+			resolve(options.workspace, options.source),
 			options.exportName,
 			bundle,
 			options.actionRuntime ?? fileURLToPath(new URL("./action-runtime.js", import.meta.url)),
@@ -72,7 +72,6 @@ const buildContainerAction = async (
 	outfile: string,
 	actionRuntime: string,
 ): Promise<void> => {
-	const resolved = resolve(source);
 	await build({
 		banner: {
 			js: [
@@ -87,8 +86,8 @@ const buildContainerAction = async (
 		outfile,
 		platform: "node",
 		stdin: {
-			contents: actionEntrypoint(basename(resolved), exportName, actionRuntime),
-			resolveDir: dirname(resolved),
+			contents: actionEntrypoint(basename(source), exportName, actionRuntime),
+			resolveDir: dirname(source),
 			sourcefile: ".hollywood-action.ts",
 		},
 		target: "node24",

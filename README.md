@@ -277,7 +277,14 @@ There is no shell interpolation and no YAML quoting puzzle.
 
 ## Local runs
 
-Run an exported action in a persistent Linux container:
+Run the [hello action](docs/usage/local-testing.md#run-on-your-machine) with local Node.js:
+
+```bash
+npx hollywood run gha/hello.ts --export hello --with name=Sam
+```
+
+The action can read your files and environment and run commands with your
+permissions. Use `--provider` to run the bundle in a Linux container:
 
 ```bash
 npx hollywood run gha/containers/publish-image.ts \

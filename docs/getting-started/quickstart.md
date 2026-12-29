@@ -44,10 +44,13 @@ export const publishImage = action({
 });
 ```
 
-## 2. Test it locally
+## 2. Run it locally
+
+This example runs Docker and pushes an image. Use a repository you can
+publish to. For a test without side effects, [inject a fake executor](../usage/local-testing.md#unit-tests).
 
 ```typescript
-import { nodeExec, nodeFs, nodeLog, runAction } from "@dedalus-labs/hollywood";
+import { runAction } from "@dedalus-labs/hollywood";
 
 await runAction(publishImage, {
 	with: {
@@ -55,30 +58,22 @@ await runAction(publishImage, {
 		tag: "sha-abc123",
 		provenance: "false",
 	},
-	exec: nodeExec,
-	fs: nodeFs,
-	log: nodeLog,
-	runner: { uidGid: "1001:1001" },
 });
 ```
 
-Use a fake executor for unit tests. Use `nodeExec` only when you intentionally
-want to run the command on the local machine.
-
-The CLI can run the same exported action:
+The CLI runs the same export with your local tools and credentials:
 
 ```bash
 npx hollywood run gha/containers/publish-image.ts \
   --export publishImage \
-  --provider container \
   --with image=ghcr.io/acme/api \
   --with tag=sha-abc123 \
   --with provenance=false
 ```
 
-Select `docker`, `podman`, or Apple `container`. Hollywood runs the bundled
-action with Node 24 in one Linux container. Pin a custom runner image by
-digest:
+For a Linux container, select `docker`, `podman`, or Apple `container` with
+`--provider`. The image needs the tools and access the action uses.
+Pin a custom runner image by digest.
 
 ```bash
 npx hollywood run gha/containers/publish-image.ts \

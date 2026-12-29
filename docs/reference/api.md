@@ -166,12 +166,13 @@ authoring can keep orchestration imports separate from script/action imports.
 
 | API                               | Purpose                                                                      |
 | --------------------------------- | ---------------------------------------------------------------------------- |
-| `runAction`                       | Run a script with explicit filesystem, executor, logger, and runner context. |
+| `runAction`                       | Run with Node.js services or inject an executor, filesystem and runner. |
 | `runGitHubAction`                 | Run a script through `@actions/core` and `@actions/exec`.                    |
 | `RunGitHubActionOptions.logColor` | Control command-log color: `auto`, `always`, or `never`.                    |
 | `nodeExec`                        | Execute commands on the local machine.                                       |
 | `nodeFs`                          | Read local files.                                                            |
 | `nodeLog`                         | Write local logs to stdout and stderr.                                       |
+| `runContainerAction`              | Bundle and run an export in a pinned image. Resolve its source from the workspace. |
 | `withContainer`                   | Own one Docker, Podman, or Apple container action session.                   |
 | `parseEncodedGitHubJitConfig`     | Validate and brand a GitHub JIT runner configuration.                        |
 | `readEncodedGitHubJitConfig`      | Read and validate a GitHub JIT runner configuration file.                    |
@@ -249,7 +250,7 @@ The source root, root import alias, and generated output directories are CLI
 options, not hardcoded paths. Hollywood infers `@` from a `tsconfig.json`
 `@/*` path alias when present.
 
-Run an action with an explicit provider:
+Run a trusted action on your machine by omitting `--provider`. Supply a provider to run in a container. A custom `--image` requires a provider.
 
 ```bash
 npx hollywood run gha/s3-cache.ts --export s3Cache --provider docker --with mode=restore
