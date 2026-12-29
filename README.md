@@ -65,11 +65,11 @@ requirements:
 
 | Surface                    | Node requirement             |
 | -------------------------- | ---------------------------- |
-| Installed package and CLI  | Node 20 or newer             |
+| Installed package and CLI  | Node 20.6 or newer             |
 | Generated GitHub actions   | GitHub's Node 24 action runtime |
 | Building Hollywood locally | Node 22.18+ or Node 24.11+   |
 
-The published package declares `engines.node >=20` in
+The published package declares `engines.node >=20.6.0` in
 [`package.json`](package.json). The build output targets Node 20 in
 [`tsdown.config.ts`](tsdown.config.ts). `tsconfig.json` is only the typecheck
 configuration; it is not the runtime support contract.
@@ -89,20 +89,13 @@ it with `npx hollywood ...`, or put `hollywood ...` inside an npm script.
 
 ## Runtime dependencies
 
-The package has eight direct runtime dependencies:
+Hollywood uses the GitHub Actions toolkit to parse workflows and run actions,
+Octokit to read workflow attempts, and OpenTelemetry to record spans.
+See [package.json](package.json) for exact versions and the
+[dependency table](docs/reference/publishing.md#dependency-boundary) for what each package does.
 
-- `@actions/core`
-- `@actions/exec`
-- `@actions/expressions`
-- `@actions/workflow-parser`
-- `@octokit/openapi-types`
-- `esbuild`
-- `yaml`
-- `zod`
-
-Five dependencies provide GitHub's action toolkit, expression parser,
-workflow parser, and REST API types. The published package contains runtime
-files, type declarations, package metadata, the README, and the license.
+The published package contains runtime files, type declarations, package
+metadata, the README, and the license.
 
 ## Before and after
 
