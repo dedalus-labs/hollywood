@@ -39,7 +39,8 @@ const run = {
 	name: "CI",
 	html_url: "https://github.com/acme/project/actions/runs/7",
 	run_attempt: 2,
-	created_at: start,
+	created_at: "2026-10-14T09:00:00Z",
+	run_started_at: start,
 	status: "completed",
 	conclusion: "success",
 };
@@ -80,7 +81,7 @@ const nativeRecording = async (override: Partial<OperationIdentity> = {}) => {
 };
 
 const githubFetch =
-	(jobs: readonly unknown[], requests: string[] = []) =>
+	(jobs: readonly unknown[], requests: string[] = [], metadata: unknown = run) =>
 	async (input: string | URL | Request): Promise<Response> => {
 		const url = new URL(String(input));
 		requests.push(url.pathname + url.search);
@@ -88,7 +89,7 @@ const githubFetch =
 		const isJobs = url.pathname.endsWith("/jobs");
 		const body = isJobs
 			? { total_count: jobs.length, jobs: jobs.slice((page - 1) * 100, page * 100) }
-			: run;
+			: metadata;
 		const response = new Response(JSON.stringify(body), {
 			headers: {
 				"content-type": "application/json",
@@ -154,6 +155,46 @@ test("workflow traces retain every job across API pages within one attempt", asy
 	assert.ok(requests.every((url) => url.includes("/attempts/2")));
 	assert.ok(requests.some((url) => url.includes("page=2")));
 	assert.equal(new Set(report.spans.map((span) => span.spanContext().traceId)).size, 1);
+});
+
+test("a partial rerun excludes reused jobs, their results and their steps across pages", async () => {
+	const earlier = { started_at: "2026-10-14T09:50:00Z", completed_at: "2026-10-14T09:51:00Z" };
+	const reused = Array.from({ length: 100 }, (_, id) => ({
+		...job,
+		...earlier,
+		id: id + 100,
+		created_at: start,
+		run_attempt: 2,
+		conclusion: "failure",
+		steps: [{ ...step, ...earlier, name: "Previous step" }],
+	}));
+	const skipped = { ...job, id: 44, conclusion: "skipped", completed_at: earlier.completed_at, steps: [] };
+	const report = await collectWorkflowTrace(options, client([...reused, skipped, job]));
+	assert.deepEqual(report.spans.map((span) => span.name).sort(), ["Build", "CI", "Compile"]);
+	const root = report.spans.find((span) => span.name === "CI");
+	assert.equal(root?.attributes["hollywood.result"], "success");
+	assert.deepEqual(root?.duration, [10, 0]);
+	await assert.rejects(collectWorkflowTrace(options, client(reused)), /No workload jobs/);
+	await assert.rejects(
+		collectWorkflowTrace({ ...options, excludeJobId: 100 }, client([...reused, job])),
+		/absent/,
+	);
+});
+
+test("a rerun keeps zero-duration work exactly at the attempt boundary", async () => {
+	const instant = { ...job, completed_at: start, steps: [] };
+	const report = await collectWorkflowTrace(options, client([instant]));
+	assert.equal(report.spans.length, 2);
+	assert.ok(report.spans.every((span) => span.attributes["hollywood.timing.available"] === true));
+});
+
+test("only reruns require an attempt start time", async () => {
+	const metadata = { ...run, run_started_at: undefined };
+	const fetch = githubFetch([job], [], metadata);
+	const api = new Octokit({ request: { fetch } });
+	await assert.rejects(collectWorkflowTrace(options, api), /run_started_at/);
+	const first = await collectWorkflowTrace({ ...options, attempt: 1 }, api);
+	assert.equal(first.spans.length, 3);
 });
 
 test("parallel spans preserve recorded intervals and parent relationships", async () => {

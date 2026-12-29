@@ -64,13 +64,19 @@ export const collectWorkflowTrace = async (
 		run_id: options.runId,
 		attempt_number: options.attempt,
 	};
-	const [{ data: run }, allJobs] = await Promise.all([
+	const [{ data: run }, listedJobs] = await Promise.all([
 		client.rest.actions.getWorkflowRunAttempt(parameters),
 		client.paginate(client.rest.actions.listJobsForWorkflowRunAttempt, {
 			...parameters,
 			per_page: 100,
 		}),
 	]);
+	const start = options.attempt === 1 ? run.created_at : run.run_started_at;
+	if (!start) throw new WorkflowTraceError("Missing run_started_at for a rerun.");
+	const anchor = timestamp(start);
+	const allJobs = options.attempt === 1
+		? listedJobs
+		: listedJobs.filter((job) => belongsToRerun(job, anchor));
 	if (
 		options.excludeJobId !== undefined &&
 		!allJobs.some((job) => job.id === options.excludeJobId)
@@ -103,16 +109,24 @@ export const collectWorkflowTrace = async (
 		if (byStep.has(key)) throw new WorkflowTraceError("Multiple operation traces match the same step.");
 		byStep.set(key, recording);
 	}
-	return recordWorkflow(run, jobs, options.attempt, byStep);
+	return recordWorkflow(run, jobs, options.attempt, anchor, byStep);
+};
+
+// A partial rerun can give an old job a new ID and attempt number but keep its original timestamps.
+const belongsToRerun = (job: WorkflowJob, boundary: number): boolean => {
+	if (job.status !== "completed" || !hasTimestamp(job.completed_at)) return true;
+	if (timestamp(job.completed_at) >= boundary) return true;
+	// Skipped jobs can get a fresh start time. Keep other inverted intervals for validation.
+	return job.conclusion !== "skipped" && hasTimestamp(job.started_at) && timestamp(job.started_at) >= boundary;
 };
 
 const recordWorkflow = async (
 	run: WorkflowRun,
 	jobs: WorkflowJob[],
 	attempt: number,
+	anchor: number,
 	operations: ReadonlyMap<string, OperationTrace>,
 ): Promise<WorkflowTrace> => {
-	const anchor = timestamp(run.created_at);
 	const timings = jobs.flatMap((job) => [
 		interval(job, anchor),
 		...(job.steps ?? []).map((step) => interval(step, anchor)),
@@ -123,8 +137,12 @@ const recordWorkflow = async (
 		end: Number((root.endTimeUnixNano + 999_999n) / 1_000_000n),
 		available: true,
 	});
-	const start = measured.length === 0 ? anchor : Math.min(...measured.map((time) => time.start));
-	const end = measured.length === 0 ? start : Math.max(...measured.map((time) => time.end));
+	let start = measured[0]?.start ?? anchor;
+	let end = start;
+	for (const time of measured) {
+		start = Math.min(start, time.start);
+		end = Math.max(end, time.end);
+	}
 	const exporter = new InMemorySpanExporter();
 	const provider = new TracerProvider({
 		sampler: new AlwaysOnSampler(),
@@ -241,16 +259,13 @@ type TimingSource = Readonly<{
 	conclusion: string | null;
 }>;
 
+const hasTimestamp = (value: string | null | undefined): value is string =>
+	value != null && !value.startsWith("0001-");
+
 const interval = (source: TimingSource, anchor: number): Timing => {
 	const { started_at: start, completed_at: end } = source;
 	// Skipped jobs can have inverted bookkeeping timestamps despite doing no work.
-	if (
-		source.conclusion === "skipped" ||
-		start == null ||
-		end == null ||
-		start.startsWith("0001-") ||
-		end.startsWith("0001-")
-	) {
+	if (source.conclusion === "skipped" || !hasTimestamp(start) || !hasTimestamp(end)) {
 		return { start: anchor, end: anchor, available: false };
 	}
 	const from = timestamp(start);

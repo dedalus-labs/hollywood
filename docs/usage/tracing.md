@@ -27,7 +27,12 @@ round short operations to zero seconds.
 
 All workload jobs must be complete. `excludeJobId` identifies a reporting job
 that is still running. The collector rejects a missing exclusion ID or any
-remaining incomplete job. Passing an explicit attempt keeps reruns separate.
+remaining incomplete job.
+
+A partial rerun can include jobs that finished in an earlier attempt. GitHub
+assigns those jobs the new attempt number. Hollywood uses `run_started_at` to
+exclude earlier work from the trace and its result. If GitHub omits that
+timestamp on a rerun, the collector raises `WorkflowTraceError`.
 
 Missing timestamps and skipped work have `hollywood.timing.available=false`.
 So does cancelled work whose completion precedes its start, which GitHub can
