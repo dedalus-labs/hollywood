@@ -12,12 +12,14 @@ export const escapeTraceHtml = (value: string): string =>
 		.replaceAll('"', "&quot;");
 export const spanMilliseconds = (time: readonly [number, number]): number =>
 	time[0] * 1_000 + time[1] / 1_000_000;
-export const formatTraceDuration = (ms: number): string =>
-	ms < 1_000
-		? `${Math.round(ms)} ms`
-		: ms < 60_000
-			? `${(ms / 1_000).toFixed(2)} s`
-			: `${Math.floor(ms / 60_000)}m ${((ms % 60_000) / 1_000).toFixed(1)}s`;
+export const formatTraceDuration = (ms: number): string => {
+	const milliseconds = Math.round(ms);
+	if (milliseconds < 1_000) return `${milliseconds} ms`;
+	const centiseconds = Math.round(ms / 10);
+	if (centiseconds < 6_000) return `${(centiseconds / 100).toFixed(2)} s`;
+	const tenths = Math.round(ms / 100);
+	return `${Math.floor(tenths / 600)}m ${((tenths % 600) / 10).toFixed(1)}s`;
+};
 
 export type TraceNode = Readonly<{
 	span: ReadableSpan;
@@ -104,7 +106,7 @@ export const renderTraceHtml = (report: WorkflowTrace): string => {
 <main><section class="heading"><div><p class="eyebrow">GitHub Actions</p><h1>${escapeTraceHtml(report.name)}</h1><p class="subtitle">${root.children.length} jobs <span>/</span> ${steps.length} steps <span>/</span> <b>${duration(root.span)}</b> elapsed job window</p></div><a class="source-link" href="${url(report.url)}" target="_blank" rel="noreferrer">View workflow ↗</a></section>
 <section class="overview" aria-label="Job overview">${root.children.map((node) => `<div class="overview-job" title="${escapeTraceHtml(node.span.name)}"><span>${escapeTraceHtml(node.span.name)}</span>${bar(node.span, root.span, 12)}<b>${duration(node.span)}</b></div>`).join("")}</section>
 <section class="explorer"><div class="toolbar"><label class="search"><span>⌕</span><input type="search" placeholder="Find a span…" aria-label="Find a span"></label><div class="toolbar-actions"><button id="reset-time" disabled>Full workflow</button><button id="errors" aria-pressed="false">Failures</button><button id="expand">Expand all</button><button id="collapse">Collapse all</button><label class="zoom">Zoom <input id="zoom" type="range" min="1" max="4" step="0.5" value="1"></label></div></div>
-<div class="workspace"><div class="trace-scroll"><div class="trace-body"><div class="ruler row"><div class="span-heading"><span id="time-window">Full workflow</span> <span id="visible-count">${report.spans.length}</span></div><div class="ticks">${[0, 1, 2, 3, 4].map((tick) => `<span>${formatTraceDuration((total * tick) / 4)}</span>`).join("")}</div><div class="duration-heading">Duration</div></div>${renderNode(root, root.span, 0)}<p id="empty" hidden>No spans match your search.</p></div></div><aside id="inspector" aria-label="Span details"><p class="inspector-kicker">Span details</p><h2>Inspect a span</h2><p>Select a bar to inspect its duration, start time, and trace attributes.</p><div class="legend"><span class="legend-job">Job</span><span class="legend-step">Step</span><span class="legend-failure">Failed</span></div></aside></div></section>
+<div class="workspace"><div class="trace-scroll"><div class="trace-body"><div class="ruler row"><div class="span-heading"><span id="time-window">Full workflow</span> <span id="visible-count">${report.spans.length}</span></div><div class="ticks">${[0, 1, 2, 3, 4].map((tick) => `<span>${formatTraceDuration((total * tick) / 4)}</span>`).join("")}</div><div class="duration-heading">Duration</div></div>${renderNode(root, root.span, 0)}<p id="empty" hidden>No spans match your search.</p></div></div><aside class="sidebar" aria-label="Span details"><div id="inspector"><p class="inspector-kicker">Span details</p><h2>Inspect a span</h2><p>Select a bar to inspect its duration, start time, and trace attributes.</p></div><div class="legend"><span class="legend-job">Job</span><span class="legend-step">Step</span><span class="legend-failure">Failed</span></div></aside></div></section>
 <footer><span>Recorded timings. Parallel spans overlap.</span><span>OpenTelemetry / Hollywood</span></footer></main><script>${traceReportScript}</script></body></html>`;
 };
 
@@ -155,7 +157,7 @@ export const renderTraceSummary = (report: WorkflowTrace, limit = Infinity): str
 		return `${"·".repeat(offset)}${"━".repeat(length)}`;
 	};
 	const row = (node: TraceNode, depth = 0): string =>
-		`<tr><td>${"↳ ".repeat(depth)}${failed(node.span) ? "🔴" : result(node.span) === "skipped" ? "⚪" : "🔵"} <a href="${url(attribute(node.span, "url.full"))}">${escapeTraceHtml(node.span.name)}</a></td><td align="right">${duration(node.span)}</td><td><code>${cascade(node.span)}</code></td></tr>${node.children.map((child) => row(child, depth + 1)).join("")}`;
+		`<tr><td>${"↳ ".repeat(depth)}${failed(node.span) ? "🔴" : result(node.span) === "success" ? "🔵" : "⚪"} <a href="${url(attribute(node.span, "url.full"))}">${escapeTraceHtml(node.span.name)}</a> ${escapeTraceHtml(result(node.span))}</td><td align="right">${duration(node.span)}</td><td><code>${cascade(node.span)}</code></td></tr>${node.children.map((child) => row(child, depth + 1)).join("")}`;
 	const section = (job: TraceNode): string =>
 		`<details><summary><b>${escapeTraceHtml(job.span.name)}</b> (${duration(job.span)})</summary><table><thead><tr><th>Span</th><th>Duration</th><th>Cascade</th></tr></thead><tbody>${row(job)}</tbody></table></details>\n`;
 	const heading = `<h2>Hollywood trace: ${escapeTraceHtml(report.name)}</h2>\n<p>${root.children.length} jobs. ${duration(root.span)} elapsed job window. Attempt ${report.attempt}.</p>\n<p>Bars share one time axis. Parallel spans overlap.</p>\n`;
@@ -185,15 +187,13 @@ export const renderTraceSummary = (report: WorkflowTrace, limit = Infinity): str
 	return shortened + root.children.map((job) => sections.get(job) ?? "").join("");
 };
 
+const terminalName = (name: string): string => name.replace(/\p{Cc}/gu, " ");
+
 export const renderTraceText = (report: WorkflowTrace): string => {
 	const root = traceTree(report);
-	const lines = [`Hollywood / ${report.name} / attempt ${report.attempt}`, ""];
+	const lines = [`Hollywood / ${terminalName(report.name)} / attempt ${report.attempt}`, ""];
 	const visit = (node: TraceNode, prefix: string, branch: string): void => {
-		const name = [...displayName(node.span)]
-			.map((character) =>
-				character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127 ? " " : character,
-			)
-			.join("");
+		const name = terminalName(displayName(node.span));
 		lines.push(
 			`${(prefix + branch + name).padEnd(60)} ${duration(node.span).padStart(12)}  ${result(node.span)}`,
 		);

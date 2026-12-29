@@ -1,6 +1,6 @@
 # Local testing
 
-Hollywood has three local testing layers.
+Choose how much of the action to run.
 
 ## Unit tests
 
@@ -28,23 +28,40 @@ await runAction(publishImage, {
 This test verifies typed inputs, output shapes, command arguments, and explicit
 nonzero-exit handling.
 
-## Direct library execution
+## Run on your machine
 
-Use `nodeExec`, `nodeFs`, and `nodeLog` when the script should run on the local
-machine:
+Save this trusted action as `gha/hello.ts`:
 
 ```typescript
-await runAction(action, {
-  with,
-  exec: nodeExec,
-  fs: nodeFs,
-  log: nodeLog,
-  runner: { uidGid: "1001:1001" },
+import { action, stringInput, stringOutput } from "@dedalus-labs/hollywood";
+
+export const hello = action({
+  name: "hello",
+  description: "Greet a reader.",
+  inputs: { name: stringInput({ description: "Reader name." }) },
+  outputs: { greeting: stringOutput({ description: "Greeting." }) },
+  run: async ({ input }) => ({ greeting: `Hello, ${input.name}!` }),
 });
 ```
 
-Use this mode for scripts that call local tools such as `aws`, `tar`, `zstd`,
-`terraform`, or project-specific binaries.
+```bash
+npx hollywood run gha/hello.ts --export hello --with name=Sam
+```
+
+The command prints `output` followed by a tab and `greeting=Hello, Sam!`.
+You can also run the action from TypeScript:
+
+```typescript
+import { runAction } from "@dedalus-labs/hollywood";
+import { hello } from "./gha/hello.ts";
+
+const { greeting } = await runAction(hello, { with: { name: "Sam" } });
+```
+
+Both paths use local Node.js services. The action can access your files,
+environment and installed commands. Pass `exec`, `fs` and `runner` together
+to replace those services. A partial set fails before the action runs.
+Only actions that read `runner.uidGid` need POSIX user and group IDs.
 
 ## Fast container execution
 

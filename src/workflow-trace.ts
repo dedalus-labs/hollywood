@@ -194,6 +194,9 @@ type RecordedSpan = Readonly<{
 	url: string;
 }>;
 
+const failed = (result: string | null): boolean =>
+	result === "failure" || result === "timed_out" || result === "startup_failure";
+
 const recordedSpan = (tracer: Tracer, parent: Span | undefined, item: RecordedSpan): Span => {
 	const span = tracer.startSpan(
 		item.name,
@@ -209,7 +212,7 @@ const recordedSpan = (tracer: Tracer, parent: Span | undefined, item: RecordedSp
 		},
 		parent === undefined ? ROOT_CONTEXT : trace.setSpan(ROOT_CONTEXT, parent),
 	);
-	if (["failure", "timed_out", "startup_failure"].includes(item.result ?? "unknown")) {
+	if (failed(item.result)) {
 		span.setStatus({ code: SpanStatusCode.ERROR });
 	}
 	return span;
@@ -217,7 +220,7 @@ const recordedSpan = (tracer: Tracer, parent: Span | undefined, item: RecordedSp
 
 const workloadResult = (jobs: readonly WorkflowJob[]): string => {
 	const results = jobs.map((job) => job.conclusion);
-	if (results.some((value) => value === "failure" || value === "timed_out")) return "failure";
+	if (results.some(failed)) return "failure";
 	if (results.includes("cancelled")) return "cancelled";
 	if (results.every((value) => value === "skipped")) return "skipped";
 	if (results.every((value) => value === "success" || value === "skipped" || value === "neutral"))
